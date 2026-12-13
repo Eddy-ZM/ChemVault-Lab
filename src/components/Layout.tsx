@@ -1,5 +1,5 @@
-import { BookOpenCheck, Download, LayoutDashboard, Moon, Settings, Sun, UploadCloud } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Moon, Sun } from "lucide-react";
+import { createElement, useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { LoginPanel } from "./LoginPanel";
 
@@ -34,62 +34,55 @@ const footerGroups = [
 ];
 
 export function Layout() {
-  const [dark, setDark] = useState(() => localStorage.getItem("chemvault_lab_theme") === "dark");
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
-    localStorage.setItem("chemvault_lab_theme", dark ? "dark" : "light");
+    try {
+      localStorage.setItem("chemvault_lab_theme", dark ? "dark" : "light");
+    } catch {
+      // Still allow a temporary theme for this visit.
+    }
   }, [dark]);
 
   return (
     <div className="app-shell">
+      <a href="#lab-main" className="skip-link">Skip to content</a>
       <header className="site-header">
         <div className="site-container nav-shell">
-          <NavLink to="/" className="brand" aria-label="ChemVault Lab home">
-            <span className="brand-mark">
-              <img src="/assets/chemvault-logo-mark.png" alt="" />
-            </span>
-            <span>
-              <strong>ChemVault Lab</strong>
-              <small>LabVault notebook extraction</small>
-            </span>
-          </NavLink>
-
+          {createElement("cv-products", { site: "lab" })}
           <nav className="site-nav" aria-label="Primary navigation">
             <NavLink to="/" end>
-              <BookOpenCheck size={16} />
               Overview
             </NavLink>
             <NavLink to="/dashboard">
-              <LayoutDashboard size={16} />
               Dashboard
             </NavLink>
             <NavLink to="/analyse">
-              <UploadCloud size={16} />
               Analyse
             </NavLink>
             <NavLink to="/documents">
-              <BookOpenCheck size={16} />
               Documents
             </NavLink>
             <NavLink to="/exports">
-              <Download size={16} />
               Exports
             </NavLink>
             <NavLink to="/settings">
-              <Settings size={16} />
               Settings
             </NavLink>
           </nav>
 
-          <button className="icon-button" type="button" onClick={() => setDark((value) => !value)} aria-label="Toggle color mode">
-            {dark ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-          <LoginPanel />
+          <div className="nav-actions">
+            {createElement("cv-tools", { site: "lab", "help-only": "" })}
+            <button className="icon-button" aria-pressed={dark} type="button" onClick={() => setDark((value) => !value)} aria-label="Toggle color mode">
+              {dark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+            <LoginPanel />
+          </div>
         </div>
       </header>
 
-      <main>
+      <main id="lab-main" tabIndex={-1}>
         <Outlet />
       </main>
 
@@ -97,9 +90,9 @@ export function Layout() {
         <div className="site-container footer-shell">
           <div className="footer-main">
             <div className="footer-brand-block">
-              <NavLink to="/" className="footer-brand" aria-label="ChemVault Lab home">
+              <NavLink to="/" className="footer-brand">
                 <span className="footer-brand-mark">
-                  <img src="/assets/chemvault-logo-mark.png" alt="" />
+                  <img src="/cv/mark.svg" alt="" />
                 </span>
                 <span>
                   <strong>ChemVault Lab</strong>
@@ -110,11 +103,7 @@ export function Layout() {
                 Convert lab notebooks, handouts, and instrument tables into structured Excel, JSON, Markdown, and LaTeX
                 outputs for review.
               </p>
-              <div className="footer-badges" aria-label="Product safeguards">
-                <span>No public file sharing</span>
-                <span>Missing data flagged</span>
-                <span>Environment secrets only</span>
-              </div>
+              <a href="https://docs.chemvault.science/manual/lab/" data-cv-link="docs" data-cv-path="/manual/lab/">Lab manual</a>
             </div>
 
             <nav className="footer-link-groups" aria-label="Footer navigation">

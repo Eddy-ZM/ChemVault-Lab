@@ -1,41 +1,52 @@
 import { KeyRound, LogIn, LogOut, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { clearSession, getStoredUser, login, startUserSystemLogin, type LabUser } from "../auth/client";
+import { useSession } from "../auth/session-state";
+import { clearSession, login, startUserSystemLogin } from "../auth/client";
 import { useAnimatedPresence } from "../hooks/useAnimatedPresence";
 
 export function LoginPanel() {
   const [open, setOpen] = useState(false);
   const { mounted, state } = useAnimatedPresence(open, 150);
-  const [user, setUser] = useState<LabUser | null>(() => getStoredUser());
+  const { user, state: session } = useSession();
   const [name, setName] = useState("");
   const [accessCode, setAccessCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
+  const toggle = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
-    const refresh = () => setUser(getStoredUser());
-    window.addEventListener("chemvault-lab-auth-change", refresh);
-    return () => window.removeEventListener("chemvault-lab-auth-change", refresh);
-  }, []);
+    if (open && mounted) panelRef.current?.querySelector<HTMLButtonElement>(".login-popover button")?.focus();
+  }, [open, mounted]);
 
   useEffect(() => {
     if (!mounted) return;
 
     const closeWithEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        setOpen(false);
+        toggle.current?.focus();
+      }
     };
     const closeFromOutside = (event: PointerEvent) => {
       if (!panelRef.current?.contains(event.target as Node)) setOpen(false);
     };
 
+    const closeOnBlur = (event: FocusEvent) => {
+      if (!panelRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("focusin", closeOnBlur);
     window.addEventListener("keydown", closeWithEscape);
     window.addEventListener("pointerdown", closeFromOutside);
     return () => {
+      window.removeEventListener("focusin", closeOnBlur);
       window.removeEventListener("keydown", closeWithEscape);
       window.removeEventListener("pointerdown", closeFromOutside);
     };
   }, [mounted]);
+
+  if (session === "checking") return <span className="session-check" role="status">Checking…</span>;
 
   if (user) {
     return (
@@ -46,7 +57,6 @@ export function LoginPanel() {
           type="button"
           onClick={() => {
             clearSession();
-            setUser(null);
           }}
           aria-label="Sign out"
         >
@@ -58,12 +68,14 @@ export function LoginPanel() {
 
   return (
     <div className="login-panel" ref={panelRef}>
-      <button className="button secondary compact" type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button ref={toggle} className="button secondary compact" type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <LogIn size={16} />
         Sign in
       </button>
       {mounted && (
-        <div className="login-popover" data-state={state}>
+        <div className="login-popover" data-state={state} inert={!open}>
+          {session === "expired" && <p role="status">Session expired. Sign in again.</p>}
+          {session === "unavailable" && <p role="status">Could not verify your session. Reconnect and refresh.</p>}
           <button
             className="button primary"
             type="button"
@@ -80,7 +92,7 @@ export function LoginPanel() {
             }}
           >
             <UserRound size={17} />
-            {busy ? "Opening User System" : "Sign in with User System"}
+            {busy ? "Opening User Center" : "Sign in with User Center"}
           </button>
           <details className="local-login-fallback">
             <summary>
@@ -93,8 +105,7 @@ export function LoginPanel() {
                 setBusy(true);
                 setError("");
                 try {
-                  const nextUser = await login(name || "Lab operator", accessCode);
-                  setUser(nextUser);
+                  await login(name || "Lab operator", accessCode);
                   setOpen(false);
                 } catch (caught) {
                   setError(caught instanceof Error ? caught.message : "Login failed");
@@ -112,16 +123,18 @@ export function LoginPanel() {
                 <input
                   value={accessCode}
                   onChange={(event) => setAccessCode(event.target.value)}
+                  required
+                  autoComplete="current-password"
                   placeholder="Private workspace code"
                   type="password"
                 />
               </label>
               <button className="button secondary" type="submit" disabled={busy}>
-                Save private history
+                Sign in with access code
               </button>
             </form>
           </details>
-          {error && <p className="form-error">{error}</p>}
+          {error && <p className="form-error" role="alert">{error}</p>}
         </div>
       )}
     </div>

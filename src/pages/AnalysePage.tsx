@@ -7,7 +7,8 @@ import type { AnalysisStageStatus, AnalysisUserOptions, OutputLanguage, UploadIn
 import { runAnalysis } from "../services/analysisClient";
 import { saveAnalysisToHistory } from "../storage/history";
 import { visibleStageLabels } from "../analysis/stages";
-import { fetchWithAuth, getStoredUser } from "../auth/client";
+import { useSession } from "../auth/session-state";
+import { fetchWithAuth } from "../auth/client";
 import { AuthChoiceDialog } from "../components/AuthChoiceDialog";
 import { trackProductEvent } from "../analytics/client";
 
@@ -44,6 +45,7 @@ const outputFormats = [
 
 export function AnalysePage() {
   const navigate = useNavigate();
+  const { user, state } = useSession();
   const location = useLocation();
   const importAttempted = useRef(false);
   const [files, setFiles] = useState<File[]>([]);
@@ -68,8 +70,8 @@ export function AnalysePage() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const fileId = params.get("filesFileId");
-    if (!fileId || importAttempted.current) return;
-    if (!getStoredUser()) {
+    if (!fileId || importAttempted.current || state === "checking") return;
+    if (!user) {
       setError("Sign in to Lab to import this file from ChemVault Files.");
       setShowAuthChoice(true);
       return;
@@ -97,14 +99,14 @@ export function AnalysePage() {
         setError(caught instanceof Error ? caught.message : "File import failed.");
       })
       .finally(() => setImportingFile(false));
-  }, [location.search]);
+  }, [location.search, user, state]);
 
   async function submit() {
     if (files.length === 0) {
       setError("Upload at least one file before starting analysis.");
       return;
     }
-    if (!getStoredUser()) {
+    if (!user) {
       setError("");
       setShowAuthChoice(true);
       return;
@@ -132,7 +134,9 @@ export function AnalysePage() {
     }
   }
 
-  if (!getStoredUser()) {
+  if (state === "checking") return <p className="site-container page-heading" role="status">Checking session…</p>;
+
+  if (!user) {
     return (
       <div className="analyse-page site-container">
         <section className="page-heading">

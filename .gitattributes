@@ -1,0 +1,3 @@
+# Preserve the ChemVault Design release digest across platforms.
+/public/cv/* text=auto eol=lf
+/public/cv/*.woff2 binary

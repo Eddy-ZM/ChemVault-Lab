@@ -4,20 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ChemVault Lab Offline</title>
+    <link rel="stylesheet" href="/cv/design.css" />
     <style>
       body {
         min-height: 100vh;
         margin: 0;
         display: grid;
         place-items: center;
-        background: #f6f8fb;
-        color: #152033;
-        font-family: Inter, Aptos, "Segoe UI", sans-serif;
+        background: var(--cv-bg);
+        color: var(--cv-text);
+        font-family: var(--cv-font);
       }
       main {
         width: min(560px, calc(100% - 32px));
-        border: 1px solid #d8e0e8;
-        border-radius: 8px;
+        border: 1px solid var(--cv-line);
+        border-radius: var(--cv-panel);
         background: #ffffff;
         padding: 24px;
         box-shadow: 0 18px 52px rgba(21, 32, 51, 0.08);
@@ -28,7 +29,7 @@
       }
       p {
         margin: 0;
-        color: #647083;
+        color: var(--cv-muted);
         line-height: 1.6;
       }
     </style>

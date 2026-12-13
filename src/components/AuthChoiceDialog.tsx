@@ -1,5 +1,5 @@
 import { LogIn, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { startUserSystemLogin } from "../auth/client";
 import { useAnimatedPresence } from "../hooks/useAnimatedPresence";
 
@@ -14,16 +14,17 @@ export function AuthChoiceDialog({ open, onClose, next = "/analyse", mode = "mod
   const { mounted, state } = useAnimatedPresence(open, 180);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (mode !== "modal" || !mounted) return;
-
-    const closeWithEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (mode !== "modal" || !mounted || !dialog) return;
+    const trigger = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
     };
-
-    window.addEventListener("keydown", closeWithEscape);
-    return () => window.removeEventListener("keydown", closeWithEscape);
-  }, [mode, mounted, onClose]);
+  }, [mode, mounted]);
 
   if (!mounted) return null;
 
@@ -47,7 +48,7 @@ export function AuthChoiceDialog({ open, onClose, next = "/analyse", mode = "mod
       </div>
       <div className="auth-choice-grid">
         <article>
-          <strong>Continue with ChemVault User</strong>
+          <strong>Continue with User Center</strong>
           <p>Uploads, analysis history, downloads, and usage limits remain attached to your verified account.</p>
           <span>Files are not accepted until sign-in completes.</span>
           <button
@@ -63,7 +64,7 @@ export function AuthChoiceDialog({ open, onClose, next = "/analyse", mode = "mod
             <LogIn size={16} />
             Sign in
           </button>
-          {error && <p className="form-error">{error}</p>}
+          {error && <p className="form-error" role="alert">{error}</p>}
         </article>
       </div>
     </section>
@@ -72,10 +73,11 @@ export function AuthChoiceDialog({ open, onClose, next = "/analyse", mode = "mod
   if (mode === "panel") return content;
 
   return (
-    <div
+    <dialog
+      ref={ref}
       className="auth-choice-overlay"
       data-state={state}
-      role="dialog"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
       aria-modal="true"
       aria-labelledby="auth-choice-title"
       onMouseDown={(event) => {
@@ -83,6 +85,6 @@ export function AuthChoiceDialog({ open, onClose, next = "/analyse", mode = "mod
       }}
     >
       {content}
-    </div>
+    </dialog>
   );
 }

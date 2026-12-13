@@ -36,6 +36,7 @@ export function UploadDropzone({ files, onFilesChange }: UploadDropzoneProps) {
       <input
         ref={inputRef}
         className="visually-hidden"
+        aria-label="Choose laboratory files"
         type="file"
         multiple
         accept={acceptedInputTypes}

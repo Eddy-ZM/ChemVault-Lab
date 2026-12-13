@@ -1,12 +1,12 @@
 {
   "name": "ChemVault Lab",
-  "short_name": "LabVault",
+  "short_name": "ChemVault Lab",
   "description": "Lab notebook, handout, raw data, reaction, and Excel extraction workspace.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f6f8fb",
-  "theme_color": "#155eef",
+  "background_color": "#f7f8fa",
+  "theme_color": "#f7f8fa",
   "icons": [
     {
       "src": "/assets/chemvault-logo-mark.png",

@@ -1,22 +1,18 @@
 import { KeyRound, Settings, Trash2, UserRound } from "lucide-react";
-import { useEffect, useState } from "react";
-import { clearSession, getStoredUser, startUserSystemLogin, type LabUser } from "../auth/client";
+import { useState } from "react";
+import { useSession } from "../auth/session-state";
+import { clearSession, startUserSystemLogin } from "../auth/client";
 import { clearAnalysisHistory } from "../storage/history";
 import { clearWorkspaceRecordCache } from "../storage/workspaceRecords";
 
 const deleteConfirmationText = "Confirm";
 
 export function SettingsPage() {
-  const [user, setUser] = useState<LabUser | null>(() => getStoredUser());
+  const { user, state } = useSession();
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [authError, setAuthError] = useState("");
 
-  useEffect(() => {
-    const refresh = () => setUser(getStoredUser());
-    window.addEventListener("chemvault-lab-auth-change", refresh);
-    return () => window.removeEventListener("chemvault-lab-auth-change", refresh);
-  }, []);
 
   return (
     <div className="site-container workspace-page">
@@ -30,15 +26,14 @@ export function SettingsPage() {
         <article className="settings-panel">
           <UserRound size={22} />
           <h2>Identity</h2>
-          {user ? (
+          {state === "checking" ? <p role="status">Checking session…</p> : user ? (
             <>
-              <p>Signed in as {user.name}. Private history uses the ChemVault Lab session issued after User System verification.</p>
+              <p>Signed in as {user.name}. {user.provider === "user-system" ? "Connected through User Center." : "Using a local Lab access code."}</p>
               <button
                 className="button secondary"
                 type="button"
                 onClick={() => {
                   clearSession();
-                  setUser(null);
                 }}
               >
                 Sign out
