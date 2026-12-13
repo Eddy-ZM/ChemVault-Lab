@@ -24,7 +24,13 @@
     "zod": "^4.4.3"
   },
   "overrides": {
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "exceljs": {
+      "unzipper": "0.12.5",
+      "archiver-utils": {
+        "glob": "^14.0.9"
+      }
+    }
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260702.1",
