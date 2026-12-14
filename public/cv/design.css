@@ -47,8 +47,10 @@ cv-tools:is([help-only],[account-only]):not(:defined){min-width:44px}
 .cv-btn.cv-primary:hover{background:var(--cv-hover);border-color:var(--cv-hover)}
 .cv-btn:active,.cv-btn[aria-pressed=true]{background:var(--cv-selected);color:var(--cv-primary);border-color:var(--cv-primary)}
 .cv-field::placeholder{color:var(--cv-muted)}
+.cv-field:enabled:hover{border-color:var(--cv-primary)}
 .cv-field[aria-invalid=true]{border-color:var(--cv-error);box-shadow:inset 2px 0 var(--cv-error)}
-:is(.cv-btn,.cv-field):disabled{background:var(--cv-subtle);color:var(--cv-disabled);border-color:var(--cv-line);cursor:not-allowed}
+:is(.cv-btn,.cv-field):is(:disabled,[aria-disabled=true]){background:var(--cv-subtle);color:var(--cv-disabled);border-color:var(--cv-line);cursor:not-allowed}
+:is(.cv-btn,.cv-field)[aria-busy=true]{color:var(--cv-muted);background:var(--cv-subtle);border-color:var(--cv-control);cursor:progress}
 :is(.cv-btn,.cv-field,.cv-bar a,.cv-bar button):focus-visible{outline:2px solid var(--cv-focus);outline-offset:2px}
 .cv-table{width:100%;border-collapse:collapse;font:400 14px/1.5 var(--cv-font);color:var(--cv-text);font-variant-numeric:tabular-nums}
 .cv-table :is(th,td){padding:12px 16px;text-align:start;border-bottom:var(--cv-rule)}

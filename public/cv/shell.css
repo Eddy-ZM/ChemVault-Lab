@@ -13,16 +13,24 @@ svg.small{width:16px;height:16px}
 .divider{height:20px;width:1px;background:var(--cv-line);margin:0 6px 0 12px}
 .switch{gap:6px;padding-inline:8px;min-width:44px}
 .tool{width:44px}
-dialog{background:var(--cv-surface);color:var(--cv-text);border:var(--cv-rule);border-radius:var(--cv-popup);padding:0;box-shadow:var(--cv-shadow);max-height:calc(100dvh - 32px);width:min(528px,100% - 24px);margin:auto;overscroll-behavior:contain}
+dialog{background:var(--cv-surface);color:var(--cv-text);border:var(--cv-rule);border-radius:var(--cv-popup);padding:0;box-shadow:var(--cv-shadow);max-height:calc(100dvh - 32px);width:min(592px,100% - 24px);margin:auto;overscroll-behavior:contain;scroll-padding-top:64px}
 dialog::backdrop{background:var(--cv-backdrop)}
 header{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 6px 20px;border-bottom:var(--cv-rule);background:var(--cv-surface);position:sticky;top:0;z-index:1}
 h2,h3{font:inherit;font-weight:600;margin:0}
 h2{font-size:17px}
 h3{font-size:13px;color:var(--cv-muted);margin:0 8px 4px}
-nav{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:20px 12px}
-nav a{display:flex;justify-content:flex-start;font-weight:400}
+.language-toggle{margin-left:auto;color:var(--cv-primary);font-size:13px}
+#languages{padding:12px 12px 0;border-bottom:var(--cv-rule);background:var(--cv-bg)}
+#languages p{font-size:13px;line-height:1.55;color:var(--cv-muted);margin:0 8px}
+#languages a{color:var(--cv-primary)}
+nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;padding:16px 12px}
+nav a{display:flex;justify-content:flex-start;font-weight:400;white-space:normal}
 nav a[aria-current]{color:var(--cv-primary);background:var(--cv-selected);font-weight:600}
 nav a[aria-current] svg{margin-left:auto}
+.molecular-tools{border-top:var(--cv-rule);padding:14px 12px 10px}
+.molecular-tools a{display:grid;grid-template-columns:44% 1fr;gap:12px;white-space:normal;font-weight:400;padding-block:6px;color:var(--cv-muted);font-size:13px}
+.molecular-tools strong{font-size:14px;font-weight:600;color:var(--cv-primary)}
+.molecular-tools a:hover strong{text-decoration:underline}
 @media(max-width:800px){
   :host(:not([site=main])) .logo span,:host([site=main]) .switch span,:host([site=main]) .switch svg.small:last-child{display:none}
   .divider{margin-inline:4px}
@@ -33,12 +41,20 @@ nav a[aria-current] svg{margin-left:auto}
   .switch{padding-inline:6px;gap:4px}
 }
 @media(max-width:480px){
-  nav{grid-template-columns:1fr;gap:12px;padding:16px 12px}
-  nav a{min-height:42px}
+  header{padding:4px 4px 4px 14px}
+  h2{font-size:15px}
+  nav{gap:12px 4px;padding:12px 6px}
+  nav a{padding-inline:6px;gap:4px}
+  h3{margin-inline:6px}
+  .molecular-tools{padding:12px 6px 8px}
+  .molecular-tools a{grid-template-columns:1fr;gap:3px;padding:8px 6px;line-height:1.45}
   .divider{margin-inline:2px}
   :host([site=main]) .divider{display:none}
 }
 @media(max-width:360px){
+  .language-toggle{padding-inline:4px}
+  header{flex-wrap:wrap}
+  nav a,h3{font-size:13px}
   :host([site=main]) .logo span{display:none}
   .switch{padding-inline:4px}
 }
