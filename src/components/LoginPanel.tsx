@@ -1,5 +1,5 @@
 import { KeyRound, LogIn, LogOut, UserRound } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useSession } from "../auth/session-state";
 import { clearSession, login, startUserSystemLogin } from "../auth/client";
 import { useAnimatedPresence } from "../hooks/useAnimatedPresence";
@@ -16,12 +16,8 @@ export function LoginPanel() {
 
   const toggle = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (open && mounted) panelRef.current?.querySelector<HTMLButtonElement>(".login-popover button")?.focus();
-  }, [open, mounted]);
-
-  useEffect(() => {
-    if (!mounted) return;
+  useLayoutEffect(() => {
+    if (!open || !mounted) return;
 
     const closeWithEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -39,12 +35,13 @@ export function LoginPanel() {
     window.addEventListener("focusin", closeOnBlur);
     window.addEventListener("keydown", closeWithEscape);
     window.addEventListener("pointerdown", closeFromOutside);
+    panelRef.current?.querySelector<HTMLButtonElement>(".login-popover button")?.focus();
     return () => {
       window.removeEventListener("focusin", closeOnBlur);
       window.removeEventListener("keydown", closeWithEscape);
       window.removeEventListener("pointerdown", closeFromOutside);
     };
-  }, [mounted]);
+  }, [open, mounted]);
 
   if (session === "checking") return <span className="session-check" role="status">Checking…</span>;
 
