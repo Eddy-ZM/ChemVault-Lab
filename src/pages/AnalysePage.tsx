@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, Circle, Loader2, Play, RotateCcw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ProgressTracker } from "../components/ProgressTracker";
 import { UploadDropzone } from "../components/UploadDropzone";
@@ -9,6 +9,7 @@ import { saveAnalysisToHistory } from "../storage/history";
 import { visibleStageLabels } from "../analysis/stages";
 import { useSession } from "../auth/session-state";
 import { fetchWithAuth } from "../auth/client";
+import { readFilesImport, withoutFileName } from "../files/filesImport";
 import { AuthChoiceDialog } from "../components/AuthChoiceDialog";
 import { trackProductEvent } from "../analytics/client";
 
@@ -44,12 +45,38 @@ const outputFormats = [
 ] as const;
 
 export function AnalysePage() {
-  const navigate = useNavigate();
   const { user, state } = useSession();
   const location = useLocation();
-  const importAttempted = useRef(false);
+  const fileId = new URLSearchParams(location.search).get("filesFileId");
+  const next = withoutFileName(location.pathname + location.search);
+
+  if (state === "checking") return <p className="site-container page-heading" role="status">Checking session…</p>;
+  if (!user) {
+    return (
+      <div className="analyse-page site-container">
+        <section className="page-heading">
+          <span className="eyebrow">ChemVault Lab</span>
+          <h1>{fileId ? "Import from Files" : "Sign in to analyse records"}</h1>
+          <p>{fileId
+            ? "Use the account that has access to the file. You’ll return here to review it before analysis."
+            : "Sign in to choose files, review your settings and start analysis."}</p>
+          {fileId && <FilesReturn />}
+        </section>
+        <AuthChoiceDialog open mode="panel" next={next} onClose={() => undefined} />
+      </div>
+    );
+  }
+
+  return <AnalysisForm key={user.id || user.name} fileId={fileId} next={next} />;
+}
+
+function AnalysisForm({ fileId, next }: { fileId: string | null; next: string }) {
+  const navigate = useNavigate();
+  const [retry, setRetry] = useState(0);
+  const [importError, setImportError] = useState("");
+  const [attachment, setAttachment] = useState<{ id: string; file: File } | null>(null);
   const [files, setFiles] = useState<File[]>([]);
-  const [importingFile, setImportingFile] = useState(false);
+  const importingFile = !!fileId && attachment?.id !== fileId && !importError;
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [showAuthChoice, setShowAuthChoice] = useState(false);
@@ -68,60 +95,59 @@ export function AnalysePage() {
   });
 
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const fileId = params.get("filesFileId");
-    if (!fileId || importAttempted.current || state === "checking") return;
-    if (!user) {
-      setError("Sign in to Lab to import this file from ChemVault Files.");
-      setShowAuthChoice(true);
-      return;
-    }
-
-    importAttempted.current = true;
-    setImportingFile(true);
-    setError("");
+    if (!fileId) return;
+    const request = new AbortController();
+    setImportError("");
     trackProductEvent("files_import_started", { source: "files" });
-    void fetchWithAuth(`/api/import/files/${encodeURIComponent(fileId)}`)
+    void fetchWithAuth(`/api/import/files/${encodeURIComponent(fileId)}`, {
+      signal: request.signal,
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
+    })
       .then(async (response) => {
-        if (!response.ok) {
-          const payload = (await response.json().catch(() => null)) as { error?: string } | null;
-          throw new Error(payload?.error || `File import failed (${response.status}).`);
-        }
-        const blob = await response.blob();
-        const suggestedName = params.get("fileName") || fileNameFromDisposition(response.headers.get("content-disposition"));
-        setFiles((current) => [new File([blob], suggestedName || "chemvault-file", { type: blob.type }), ...current]);
-        setOptions((current) => ({ ...current, sourceFileId: fileId }));
-        trackProductEvent("files_import_completed", { source: "files", mimeType: blob.type || "unknown" });
+        if (request.signal.aborted) return;
+        if (response.status === 401) setShowAuthChoice(true);
+        const file = await readFilesImport(response);
+        if (request.signal.aborted) return;
+        setAttachment({ id: fileId, file });
+        setFiles((current) => [file, ...current]);
+        trackProductEvent("files_import_completed", { source: "files", mimeType: file.type || "unknown" });
       })
       .catch((caught) => {
-        importAttempted.current = false;
+        if (request.signal.aborted) return;
         trackProductEvent("files_import_failed", { source: "files" });
-        setError(caught instanceof Error ? caught.message : "File import failed.");
-      })
-      .finally(() => setImportingFile(false));
-  }, [location.search, user, state]);
+        setImportError(caught instanceof Error && !(caught instanceof TypeError)
+          ? caught.message : "Unable to reach Files. Check your connection and retry.");
+      });
+    return () => request.abort();
+  }, [fileId, retry]);
+
+  function updateSelection(selected: File[]) {
+    setFiles(selected);
+    if (selected.length) setError("");
+    if (attachment && !selected.includes(attachment.file)) {
+      setAttachment(null);
+      navigate("/analyse", { replace: true });
+    }
+  }
 
   async function submit() {
     if (files.length === 0) {
       setError("Upload at least one file before starting analysis.");
       return;
     }
-    if (!user) {
-      setError("");
-      setShowAuthChoice(true);
-      return;
-    }
     setRunning(true);
     setError("");
     setShowAuthChoice(false);
     setStages(visibleStageLabels.map((stage, index) => ({ ...stage, status: index === 0 ? "running" : "pending" })));
+    const sourceFileId = attachment && files.includes(attachment.file) ? attachment.id : undefined;
     trackProductEvent("analysis_started", {
       fileCount: files.length,
-      source: new URLSearchParams(location.search).get("source") || "direct",
+      source: sourceFileId ? "files" : "direct",
     });
 
     try {
-      const result = await runAnalysis(files, options);
+      const result = await runAnalysis(files, { ...options, sourceFileId });
       setStages(result.stages);
       saveAnalysisToHistory(result, result.remote);
       navigate(`/result/${result.id}`);
@@ -134,35 +160,40 @@ export function AnalysePage() {
     }
   }
 
-  if (state === "checking") return <p className="site-container page-heading" role="status">Checking session…</p>;
-
-  if (!user) {
-    return (
-      <div className="analyse-page site-container">
-        <section className="page-heading">
-          <span className="eyebrow">Authenticated upload</span>
-          <h1>Sign in before uploading lab records.</h1>
-          <p>Anonymous file selection, upload, and analysis are disabled.</p>
-        </section>
-        <AuthChoiceDialog open mode="panel" next={`${location.pathname}${location.search}`} onClose={() => undefined} />
-      </div>
-    );
-  }
-
   return (
     <div className="analyse-page site-container">
       {running && <AnalysisLoadingOverlay stages={stages} fileCount={files.length} />}
 
       <section className="page-heading">
-        <span className="eyebrow">Upload analysis</span>
-        <h1>Analyze lab records into structured data.</h1>
-        <p>Upload notebooks, handouts, and raw data together. Lab keeps uncertain values clearly marked for review.</p>
+        <span className="eyebrow">ChemVault Lab</span>
+        <h1>{fileId ? "Review files for analysis" : "Analyse lab records"}</h1>
+        <p>Choose notebooks, handouts or raw data. Check uncertain values in the results.</p>
       </section>
 
       <div className="analysis-layout">
         <form className="analysis-form" onSubmit={(event) => event.preventDefault()}>
-          <UploadDropzone files={files} onFilesChange={setFiles} />
-          {importingFile && <p className="form-note" role="status">Importing the selected ChemVault Files object…</p>}
+          {fileId && (
+            <div className="files-import-status">
+              {importingFile && <p role="status">Importing your document from Files…</p>}
+              {importError && <p role="alert" className="form-error">{importError}</p>}
+              {attachment && <p role="status">Imported from Files. Review your selection before starting analysis.</p>}
+              <div className="form-actions">
+                {importError && (
+                  <button type="button" className="button secondary" disabled={running}
+                    onClick={() => {
+                      setImportError("");
+                      setShowAuthChoice(false);
+                      setRetry((current) => current + 1);
+                    }}>Retry import</button>
+                )}
+                <FilesReturn />
+              </div>
+              {showAuthChoice && (
+                <AuthChoiceDialog open mode="panel" next={next} onClose={() => setShowAuthChoice(false)} />
+              )}
+            </div>
+          )}
+          <UploadDropzone files={files} onFilesChange={updateSelection} />
 
           <fieldset>
             <legend>Handout handling</legend>
@@ -255,19 +286,10 @@ export function AnalysePage() {
             </div>
           </fieldset>
 
-          {error && <p className="form-error">{error}</p>}
-
-          {showAuthChoice && (
-            <AuthChoiceDialog
-              open={showAuthChoice}
-              mode="panel"
-              next={`${location.pathname}${location.search}`}
-              onClose={() => setShowAuthChoice(false)}
-            />
-          )}
+          {error && <p className="form-error" role="alert">{error}</p>}
 
           <div className="form-actions">
-            <button className="button primary" type="button" onClick={() => void submit()} disabled={running}>
+            <button className="button primary" type="button" onClick={() => void submit()} disabled={running || importingFile}>
               <Play size={17} />
               {running ? "Analyzing" : "Start analysis"}
             </button>
@@ -275,13 +297,14 @@ export function AnalysePage() {
               className="button secondary"
               type="button"
               onClick={() => {
-                setFiles([]);
-                setOptions((current) => ({ ...current, sourceFileId: undefined }));
+                updateSelection([]);
+                if (fileId && !attachment) navigate("/analyse", { replace: true });
+                setImportError("");
                 setError("");
                 setShowAuthChoice(false);
                 setStages(visibleStageLabels);
               }}
-              disabled={running}
+              disabled={running || importingFile}
             >
               <RotateCcw size={17} />
               Reset
@@ -295,17 +318,13 @@ export function AnalysePage() {
   );
 }
 
-function fileNameFromDisposition(value: string | null): string | null {
-  if (!value) return null;
-  const encoded = value.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
-  if (encoded) {
-    try {
-      return decodeURIComponent(encoded);
-    } catch {
-      return encoded;
-    }
-  }
-  return value.match(/filename="?([^";]+)"?/i)?.[1] || null;
+function FilesReturn() {
+  return (
+    <a className="files-return" href="https://file.chemvault.science/files/" data-cv-link="files" data-cv-path="/files/"
+      target="_blank" rel="noopener noreferrer">
+      Back to Files (new tab)
+    </a>
+  );
 }
 
 function AnalysisLoadingOverlay({ stages, fileCount }: { stages: AnalysisStageStatus[]; fileCount: number }) {

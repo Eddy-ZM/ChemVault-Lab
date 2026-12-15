@@ -25,7 +25,8 @@ h3{font-size:13px;color:var(--cv-muted);margin:0 8px 4px}
 #languages a{color:var(--cv-primary);white-space:normal;overflow-wrap:anywhere}
 #languages .language-destination{display:flex;justify-content:flex-start;margin:4px 0;border-bottom:var(--cv-rule);padding-block:8px;text-decoration:underline;text-underline-offset:.2em}
 nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;padding:16px 12px}
-nav a{display:flex;justify-content:flex-start;font-weight:400;white-space:normal}
+nav a{display:grid;grid-template-columns:minmax(0,1fr) auto;justify-content:start;justify-items:start;gap:1px 4px;padding-block:6px;white-space:normal;overflow-wrap:anywhere}
+nav a .task{grid-row:2;grid-column:1/-1;color:var(--cv-muted);font-weight:400;font-size:13px}
 nav a[aria-current]{color:var(--cv-primary);background:var(--cv-selected);font-weight:600}
 nav a[aria-current] svg{margin-left:auto}
 .molecular-tools{border-top:var(--cv-rule);padding:14px 12px 10px}

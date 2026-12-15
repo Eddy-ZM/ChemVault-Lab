@@ -358,7 +358,11 @@ code {
   flex: 1;
 }
 
-.file-row strong,
+.file-row strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .file-row span {
   display: block;
   overflow: hidden;
@@ -573,6 +577,10 @@ a:focus-visible {
 .auth-choice-grid { display: grid; gap: 12px; }
 
 .auth-choice-grid article { display: grid; gap: 12px; padding-top: 16px; border-top: var(--cv-rule); }
+.auth-choice-panel .auth-choice-grid article { padding-top: 0; border-top: 0; }
+.files-import-status { display: grid; gap: 10px; overflow-wrap: anywhere; }
+.files-import-status a, .page-heading .files-return { color: var(--blue); text-decoration: underline; }
+.files-return { justify-self: start; }
 
 .auth-choice-grid article > strong {
   font-size: 0.96rem;
@@ -590,6 +598,7 @@ a:focus-visible {
 }
 
 .form-error {
+  overflow-wrap: anywhere;
   border: 1px solid color-mix(in srgb, var(--danger) 36%, var(--line));
   border-radius: var(--cv-panel);
   background: color-mix(in srgb, var(--danger) 8%, var(--surface));

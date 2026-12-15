@@ -6,19 +6,23 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 
+function hasImportDetails(url) {
+  return url.searchParams.has("filesFileId") || url.searchParams.has("fileName");
+}
+
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== cacheName).map((key) => caches.delete(key)))),
-  );
-  self.clients.claim();
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    const oldLinks = (await cache.keys()).filter((request) => hasImportDetails(new URL(request.url)));
+    await Promise.all(oldLinks.map((request) => cache.delete(request)));
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return;
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/") || hasImportDetails(url)) return;
 
   event.respondWith(
     fetch(event.request)

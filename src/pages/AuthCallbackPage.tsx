@@ -63,7 +63,7 @@ export function AuthCallbackPage() {
         {status === "error" ? <AlertTriangle size={32} /> : <CheckCircle2 size={32} />}
         <span className="eyebrow">ChemVault identity</span>
         <h1>User System sign-in</h1>
-        <p>{message}</p>
+        <p role={status === "error" ? "alert" : "status"}>{message}</p>
         {status === "error" && (
           <div className="form-actions">
             <button
@@ -72,7 +72,8 @@ export function AuthCallbackPage() {
               onClick={() => {
                 setStatus("working");
                 setMessage("Opening ChemVault User System.");
-                void startUserSystemLogin("/history").catch((caught) => {
+                const next = new URLSearchParams(window.location.search).get("next");
+                void startUserSystemLogin(next || "/history").catch((caught) => {
                   setStatus("error");
                   setMessage(caught instanceof Error ? caught.message : "User System sign-in failed.");
                 });

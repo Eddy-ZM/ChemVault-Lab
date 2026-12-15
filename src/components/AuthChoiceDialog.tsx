@@ -34,37 +34,40 @@ export function AuthChoiceDialog({ open, onClose, next = "/analyse", mode = "mod
       data-state={state}
       aria-label="Choose sign-in before extraction"
     >
-      <div className="auth-choice-heading">
+      {mode === "modal" && <div className="auth-choice-heading">
         <div>
           <span className="eyebrow">Before extraction</span>
           <h2 id="auth-choice-title">Sign in to start an analysis.</h2>
           <p>ChemVault Lab requires an authenticated account before files can be selected, uploaded, or analysed.</p>
         </div>
-        {mode === "modal" && (
-          <button className="icon-button auth-choice-close" type="button" onClick={onClose} aria-label="Close sign-in choice">
-            <X size={18} />
-          </button>
-        )}
-      </div>
+        <button className="icon-button auth-choice-close" type="button" onClick={onClose} aria-label="Close sign-in choice">
+          <X size={18} />
+        </button>
+      </div>}
       <div className="auth-choice-grid">
         <article>
           <strong>Continue with User Center</strong>
           <p>Uploads, analysis history, downloads, and usage limits remain attached to your verified account.</p>
-          <span>Files are not accepted until sign-in completes.</span>
+          {mode === "modal" && <span>Files are not accepted until sign-in completes.</span>}
           <button
             className="button primary"
             type="button"
             onClick={() => {
               setError("");
               void startUserSystemLogin(next).catch((caught) => {
-                setError(caught instanceof Error ? caught.message : "User System sign-in failed.");
+                setError(caught instanceof Error && !(caught instanceof TypeError)
+                  ? caught.message : "Could not reach User Center. Check your connection and try again.");
               });
             }}
           >
             <LogIn size={16} />
             Sign in
           </button>
-          {error && <p className="form-error" role="alert">{error}</p>}
+          {error && (
+            <p className="form-error" role="alert" ref={(node) => node?.scrollIntoView({ block: "nearest" })}>
+              {error}
+            </p>
+          )}
         </article>
       </div>
     </section>

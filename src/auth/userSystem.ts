@@ -1,4 +1,5 @@
 import type { ChemVaultLabBindings } from "../db/bindings";
+import { withoutFileName } from "../files/filesImport";
 
 export interface UserSystemProfile {
   id: string;
@@ -75,10 +76,10 @@ export function normalizeUserSystemProfile(payload: unknown): UserSystemProfile 
 export function sanitizeLocalReturnTo(value?: string | null, fallback = "/history") {
   if (!value) return fallback;
   try {
-    const decoded = decodeURIComponent(value);
+    const decoded = decodeURIComponent(withoutFileName(value));
     if (!decoded.startsWith("/") || decoded.startsWith("//")) return fallback;
     if (decoded === "/api" || decoded.startsWith("/api/")) return fallback;
-    return decoded;
+    return withoutFileName(decoded);
   } catch {
     return fallback;
   }

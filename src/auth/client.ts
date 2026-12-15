@@ -1,3 +1,5 @@
+import { withoutFileName } from "../files/filesImport";
+
 const tokenKey = "chemvault_lab_token_v1";
 const userKey = "chemvault_lab_user_v1";
 
@@ -52,7 +54,9 @@ export async function login(name: string, accessCode: string) {
 }
 
 export async function startUserSystemLogin(next = currentPath()) {
-  const response = await fetch(`/api/auth/user-system/start?next=${encodeURIComponent(next)}`);
+  const response = await fetch(`/api/auth/user-system/start?next=${encodeURIComponent(withoutFileName(next))}`, {
+    referrerPolicy: "no-referrer",
+  });
   const payload = await readJson<{ url?: string; error?: string }>(response);
   if (!response.ok || !payload.url) {
     throw new Error(payload.error || "User System sign-in is not available");
@@ -62,9 +66,12 @@ export async function startUserSystemLogin(next = currentPath()) {
 
 export async function completeUserSystemLogin(search: string) {
   const params = new URLSearchParams(search);
+  params.delete("fileName");
+  if (params.has("next")) params.set("next", withoutFileName(params.get("next") || ""));
   const body = Object.fromEntries(params.entries());
   const response = await fetch("/api/auth/user-system/callback", {
     method: "POST",
+    referrerPolicy: "no-referrer",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
