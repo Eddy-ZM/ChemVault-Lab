@@ -77,8 +77,10 @@ export function sanitizeLocalReturnTo(value?: string | null, fallback = "/histor
   if (!value) return fallback;
   try {
     const decoded = decodeURIComponent(withoutFileName(value));
-    if (!decoded.startsWith("/") || decoded.startsWith("//")) return fallback;
-    if (decoded === "/api" || decoded.startsWith("/api/")) return fallback;
+    if (!decoded.startsWith("/") || decoded.startsWith("//") || decoded.includes("\\")) return fallback;
+    const base = new URL("https://lab.chemvault.science");
+    const route = new URL(decoded, base);
+    if (route.origin !== base.origin || route.pathname === "/api" || route.pathname.startsWith("/api/")) return fallback;
     return withoutFileName(decoded);
   } catch {
     return fallback;

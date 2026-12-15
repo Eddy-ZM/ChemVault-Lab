@@ -1,3 +1,5 @@
+// @vitest-environment node
+// Keep Response, Blob and File in the same Web API implementation.
 import { describe, expect, it } from "vitest";
 import { sanitizeLocalReturnTo } from "../src/auth/userSystem";
 import { fileNameFromDisposition, readFilesImport, withoutFileName } from "../src/files/filesImport";
@@ -12,6 +14,8 @@ describe("Files handoff", () => {
     expect(withoutFileName("/analyse?fileName=only.csv")).toBe("/analyse");
     expect(sanitizeLocalReturnTo("//other.invalid/analyse")).toBe("/history");
     expect(sanitizeLocalReturnTo("/api/auth/me")).toBe("/history");
+    expect(sanitizeLocalReturnTo("/api?next=history")).toBe("/history");
+    expect(sanitizeLocalReturnTo("/analyse?source=files&filesFileId=sample")).toBe("/analyse?source=files&filesFileId=sample");
   });
 
   it("uses the encoded name in preference to an ASCII fallback", () => {
@@ -28,6 +32,7 @@ describe("Files handoff", () => {
     const headers = { "Content-Disposition": 'attachment; filename="sample.csv"', "Content-Type": "text/csv" };
     const file = await readFilesImport(new Response("a,b\n1,2", { headers }));
     expect(file).toMatchObject({ type: "text/csv", name: "sample.csv", size: 7 });
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(new TextEncoder().encode("a,b\n1,2"));
     await expect(readFilesImport(new Response("", { headers }))).rejects.toThrow("empty");
     await expect(readFilesImport(new Response("data"))).rejects.toThrow("name");
     await expect(readFilesImport(new Response("data", { status: 403 }))).rejects.toThrow("access");
