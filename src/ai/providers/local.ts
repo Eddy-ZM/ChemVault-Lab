@@ -118,7 +118,10 @@ export class LocalModelProvider implements AIProvider {
     let rejected = 0;
     for (const m of this.findings.measurements) {
       const b = this.blocks[m.source];
-      const quote = normalize(m.quote), value = m.value.trim(), unit = normalize(m.unit);
+      const quote = normalize(m.quote), raw = normalize(m.value), unit = normalize(m.unit);
+      // Vision can repeat the unit inside the value. Only strip the identical
+      // suffix, then verify the complete number and unit against the evidence.
+      const value = unit && raw.endsWith(unit) ? raw.slice(0, -unit.length).trimEnd() : raw;
       if (!b || !quote || !matchedValue(normalize(b.content), quote, value, unit)) {
         rejected++;
         continue;

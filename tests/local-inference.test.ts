@@ -52,6 +52,18 @@ it("keeps local OCR provisional and rejects extra images", async()=>{
   await expect(analyseLabFiles([image,image],options,{AI_PROVIDER:"local",localExtract})).rejects.toMatchObject({code:"LOCAL_AI_INPUT"});
   expect(localExtract).toHaveBeenCalledOnce();
 });
+it("handles a repeated OCR unit without accepting a conflicting unit", async()=>{
+  const image = new File(["placeholder"],"spectrum.png",{type:"image/png"});
+  const quote = "Wavelength 520 nm";
+  const m = {source:0,label:"Wavelength",unit:"nm",quote};
+  const localExtract = async()=>({...suggestion,ocr:quote,measurements:[
+    {...m,value:"520 nm"}, {...m,value:"520 mm"}, {...m,value:"520 nm",unit:"mm"},
+  ]});
+  const r = await analyseLabFiles([image],options,{AI_PROVIDER:"local",localExtract});
+  const rows = r.analysis.raw_data.tables.find(t=>t.table_name==="Source-linked measurements")?.rows;
+  expect(rows).toHaveLength(1);
+  expect(rows?.[0]).toMatchObject({Value:"520",Unit:"nm",Evidence:quote});
+});
 it("never silently reports a local success when the model is offline or malformed",async()=>{
   for (const localExtract of [undefined, async()=>({})]) {
     await expect(analyseLabFiles([file],options,{AI_PROVIDER:"local",localExtract})).rejects.toMatchObject({code:"LOCAL_AI_UNAVAILABLE"});
