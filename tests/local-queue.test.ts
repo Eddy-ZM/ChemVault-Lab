@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { setImmediate as yieldIO } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { requestExtraction, workerRequest } from "../src/ai/localQueue";
+import { MODEL_NAME, requestExtraction, workerRequest } from "../src/ai/localQueue";
 
 let sqlite: DatabaseSync;
 let db: D1Database;
@@ -35,14 +35,18 @@ beforeEach(async () => {
     batch: (statements: Array<{run: () => Promise<unknown>}>) => Promise.all(statements.map(s => s.run())),
   } as unknown as D1Database;
   objects = new Map();
+  const metadata = new Map<string, Record<string,string> | undefined>();
   bucket = {
-    put: async (key: string, text: string) => objects.set(key, text),
+    put: async (key: string, text: string, options?: R2PutOptions) => {
+      metadata.set(key,options?.customMetadata);
+      objects.set(key, text);
+    },
     get: async (key: string) => {
       const text = objects.get(key);
-      return text ? { json: async () => JSON.parse(text) } : null;
+      return text ? { customMetadata:metadata.get(key), json: async () => JSON.parse(text) } : null;
     },
     delete: async (key: string | string[]) => {
-      for (const item of [key].flat()) objects.delete(item);
+      for (const item of [key].flat()) { objects.delete(item); metadata.delete(item); }
     },
   } as unknown as R2Bucket;
   keys = await crypto.subtle.generateKey({name: "ECDSA", namedCurve: "P-256"}, false, ["sign", "verify"]);
@@ -124,6 +128,16 @@ describe("signed local extraction queue", () => {
     await expect(submit("owner", "sample")).rejects.toMatchObject({ code: "LOCAL_AI_UNAVAILABLE" });
   });
 
+  it("preserves the old routing for a pre-upgrade upload", async () => {
+    const id = crypto.randomUUID();
+    objects.set("lab-inference/v1/"+id, JSON.stringify({text:"old"}));
+    sqlite.prepare("INSERT INTO lab_local_extraction VALUES (?,?,?,?,?,NULL)")
+      .run(id,"prior",Date.now()-10,Date.now()+60_000,"queued");
+    const old = await claim();
+    expect(old).not.toHaveProperty("model");
+    expect(old).toMatchObject({id,payload:{text:"old"}});
+  });
+
   it("claims a payload once, rejects duplicate completion and clears input and answer", async () => {
     expect(await claim()).toBeNull();
     const result = submit("user-system:one", "data");
@@ -133,10 +147,11 @@ describe("signed local extraction queue", () => {
     const first = await signed();
     const second = await signed();
     const responses = await Promise.all([handle(first), handle(second)]);
-    type WorkerJob = { id: string; payload: unknown };
+    type WorkerJob = { id: string; model: string; payload: unknown };
     const bodies = await Promise.all(responses.map(r => r.json() as Promise<{ job?: WorkerJob }>));
     const jobs = bodies.map(r => r.job).filter((job): job is WorkerJob => Boolean(job));
     expect(jobs).toHaveLength(1);
+    expect(jobs[0].model).toBe(MODEL_NAME);
     expect(jobs[0].payload).toEqual({ text: "data" });
     expect(objects.size).toBe(0);
     const finish = { op: "finish", id: jobs[0].id, status: "done", result: { label: "test" } };

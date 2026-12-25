@@ -1,3 +1,4 @@
+import { MODEL_NAME } from "../../../../src/ai/localQueue";
 import { requireLabRecords } from "../../../../src/api/extractCompat";
 import type { ChemVaultLabBindings } from "../../../../src/db/bindings";
 
@@ -10,7 +11,7 @@ export const onRequestGet: PagesFunction<ChemVaultLabBindings> = async ({ reques
     useOwnApiKey: false,
     hasOpenAiApiKey: false,
     maskedOpenAiApiKey: null,
-    defaultModel: "qwen3.5:35b",
+    defaultModel: MODEL_NAME,
     fallbackModel: null,
     allowUserOpenAiKeys: false,
     createdAt: now,

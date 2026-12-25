@@ -1,3 +1,4 @@
+import { MODEL_NAME } from "../../../../../src/ai/localQueue";
 import { requireLabRecord } from "../../../../../src/api/extractCompat";
 import type { ChemVaultLabBindings } from "../../../../../src/db/bindings";
 
@@ -10,7 +11,7 @@ export const onRequestPost: PagesFunction<ChemVaultLabBindings> = async ({ reque
     selectedChunkIds: [],
     estimatedInputTokens: 0,
     estimatedOutputTokens: 0,
-    model: "qwen3.5:35b",
+    model: MODEL_NAME,
     estimatedCostUsd: 0,
     warning: "ChemVault Lab runs the staged lab extraction pipeline directly; this compatibility estimate is zero.",
   });

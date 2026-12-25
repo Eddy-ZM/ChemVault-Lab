@@ -6,7 +6,7 @@ const workerVerifier: JsonWebKey = {
   x: "AEGpWO2Na9moLe5Q6sWqJ_svAVwJ-HBMVKQnz-wIpFI",
   y: "-sz9Pbfs3VyzMuHKzvY5FehPVrGflYgh4u33m7rzrAg",
 };
-export const MODEL_NAME = "qwen3.5:35b";
+export const MODEL_NAME = "qwen3.6:35b-a3b";
 const DDL = `CREATE TABLE IF NOT EXISTS lab_local_extraction (
   id TEXT PRIMARY KEY,
   owner TEXT UNIQUE NOT NULL,
@@ -78,7 +78,9 @@ export async function requestExtraction(storage: QueueStorage, subject: string, 
     .bind(id, owner, now, deadline, now).first();
   if (!inserted) throw new LocalFailure("LOCAL_AI_BUSY");
   try {
-    await bucket.put(prefix + id, JSON.stringify(payload));
+    // Bind the model at upload time. A request queued just before a release
+    // must finish on the same model it reports to the user.
+    await bucket.put(prefix + id, JSON.stringify(payload), {customMetadata:{model:MODEL_NAME}});
     await db.prepare("UPDATE lab_local_extraction SET state='queued' WHERE id=?").bind(id).run();
     for (let tick=0; Date.now()<deadline; tick++) {
       await new Promise(resolve => setTimeout(resolve, Math.min(tick < 3 ? 3500 : 8000, deadline-Date.now())));
@@ -139,5 +141,6 @@ export async function workerRequest(request: Request, env: ChemVaultLabBindings)
   }
   const payload = await obj.json();
   await bucket.delete(prefix + row.id);
-  return reply({job:{id:row.id, deadline:row.deadline, payload}});
+  const model = obj.customMetadata?.model;
+  return reply({job:{id:row.id, deadline:row.deadline, model, payload}});
 }

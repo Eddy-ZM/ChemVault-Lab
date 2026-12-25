@@ -209,7 +209,7 @@ The analysis pipeline stays staged:
 7. Generate structured JSON
 8. Generate Excel, Markdown, and LaTeX artifacts
 
-Production uploads make one structured extraction request to a self-hosted Qwen3.5 35B worker in the UK. The worker polls `POST /api/internal/local-extract` over HTTPS using signed, timestamped requests. Only its P-256 public key is embedded in Pages. The private key stays on the worker. The API fails closed if the worker is unavailable and never falls back to a hosted model.
+Production uploads make one structured extraction request to a self-hosted worker in the UK. Lab takes its model name from `MODEL_NAME` in `src/ai/localQueue.ts`, currently Qwen3.6 35B-A3B (`qwen3.6:35b-a3b`). The worker polls `POST /api/internal/local-extract` over HTTPS using signed, timestamped requests. Only its P-256 public key is embedded in Pages. The private key stays on the worker. The API fails closed if the worker is unavailable and never falls back to a hosted model.
 
 Cloudflare handles file upload, parsing, private storage and the short-lived queue. The worker receives document excerpts and any supported image for this request. Check quoted measurements against the original records. Long inputs may be sampled, and image transcriptions always require review.
 
