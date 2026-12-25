@@ -6,12 +6,12 @@ export const onRequestGet: PagesFunction<ChemVaultLabBindings> = async ({ reques
   if (error) return error;
   const now = new Date().toISOString();
   return Response.json({
-    provider: env.AI_PROVIDER || "deepseek",
+    provider: "local",
     useOwnApiKey: false,
-    hasOpenAiApiKey: Boolean(env.OPENAI_API_KEY),
-    maskedOpenAiApiKey: env.OPENAI_API_KEY ? "configured" : null,
-    defaultModel: env.DEEPSEEK_MODEL || "deepseek-v4-flash",
-    fallbackModel: "heuristic",
+    hasOpenAiApiKey: false,
+    maskedOpenAiApiKey: null,
+    defaultModel: "qwen3.5:35b",
+    fallbackModel: null,
     allowUserOpenAiKeys: false,
     createdAt: now,
     updatedAt: now,

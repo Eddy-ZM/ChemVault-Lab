@@ -13,8 +13,7 @@ export function createAIProvider(env: AIProviderEnv = {}): AIProvider {
   }
 
   if (requested === "local") {
-    const provider = new LocalModelProvider(env);
-    return provider.isConfigured() ? provider : new HeuristicProvider();
+    return new LocalModelProvider(env);
   }
 
   if (requested === "none" || requested === "heuristic") {

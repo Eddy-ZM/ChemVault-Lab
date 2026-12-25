@@ -1,7 +1,6 @@
-import { analyseLabFiles } from "../../src/analysis/pipeline";
+import { analyseAndPersist, analysisError, validOptions } from "../../src/api/localAnalysis";
 import type { ChemVaultLabBindings } from "../../src/db/bindings";
 import type { AnalysisUserOptions } from "../../src/files/types";
-import { persistAnalysis } from "../../src/storage/serverStore";
 import { deliverOutboxEvents, enqueueAnalysisCompletedEvent } from "../../src/events/outbox";
 import { recordProductEvent } from "../../src/analytics/events";
 import { publishAnalysisArtifactsToFiles } from "../../src/integrations/filesArtifacts";
@@ -18,25 +17,13 @@ export const onRequestPost: PagesFunction<ChemVaultLabBindings> = async ({ reque
     analyticsFileCount = files.length;
     const metadataRaw = String(form.get("metadata") || "{}");
     const metadata = parseMetadata(metadataRaw);
-    if (!metadata) {
+    if (!validOptions(metadata)) {
+      await upload.releaseQuota();
       return Response.json({ error: "metadata must be valid JSON." }, { status: 400 });
     }
     analyticsSubjectId = session.sub;
 
-    const result = await analyseLabFiles(files, metadata, {
-      AI_PROVIDER: env.AI_PROVIDER,
-      DEEPSEEK_API_KEY: env.DEEPSEEK_API_KEY,
-      DEEPSEEK_BASE_URL: env.DEEPSEEK_BASE_URL,
-      DEEPSEEK_MODEL: env.DEEPSEEK_MODEL,
-      AI_STAGE_TIMEOUT_MS: env.AI_STAGE_TIMEOUT_MS,
-      OPENAI_API_KEY: env.OPENAI_API_KEY,
-      AI: env.AI,
-      OCR_PROVIDER: env.OCR_PROVIDER,
-      OCR_API_KEY: env.OCR_API_KEY,
-      OCR_ENDPOINT: env.OCR_ENDPOINT,
-    });
-
-    await persistAnalysis(env, result, files, session.sub);
+    const result = await analyseAndPersist(env, upload, metadata);
     const artifactWriteback = await publishAnalysisArtifactsToFiles({
       env,
       result,
@@ -70,6 +57,7 @@ export const onRequestPost: PagesFunction<ChemVaultLabBindings> = async ({ reque
       excelFilename: result.excelFilename,
       stages: result.stages,
       provider: result.provider,
+      quota: upload.quota,
       artifactWriteback,
       downloads: {
         xlsx: `/api/download/${result.id}/xlsx`,
@@ -91,14 +79,7 @@ export const onRequestPost: PagesFunction<ChemVaultLabBindings> = async ({ reque
         },
       }).catch(() => false);
     }
-    console.error("ChemVault Lab analysis failed", message);
-    return Response.json(
-      {
-        error: "Analysis failed.",
-        message,
-      },
-      { status: 500 },
-    );
+    return analysisError(error);
   }
 };
 

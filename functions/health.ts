@@ -1,4 +1,5 @@
 import type { ChemVaultLabBindings } from "../src/db/bindings";
+import { hasWorkerHeartbeat } from "../src/ai/localQueue";
 
 export const onRequestGet: PagesFunction<ChemVaultLabBindings> = async ({ env }) =>
   Response.json({
@@ -8,11 +9,13 @@ export const onRequestGet: PagesFunction<ChemVaultLabBindings> = async ({ env })
     apiBase: "/api",
     runtime: {
       aiBinding: envHasAi(env),
-      ocrProvider: env.OCR_PROVIDER || "basic",
+      ocrProvider: "local",
+      aiProvider: "local",
+      extractionWorkerConnected: env.LAB_DB ? await hasWorkerHeartbeat(env.LAB_DB).catch(() => false) : false,
       d1Binding: Boolean(env.LAB_DB),
       r2Binding: Boolean(env.LAB_BUCKET),
     },
-  });
+  }, { headers: { "Cache-Control": "no-store" } });
 
 function envHasAi(env?: ChemVaultLabBindings) {
   return Boolean(env?.AI?.toMarkdown);

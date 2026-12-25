@@ -1,10 +1,10 @@
-import { AlertTriangle, CheckCircle2, Circle, Loader2, Play, RotateCcw } from "lucide-react";
+import { Loader2, Play, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ProgressTracker } from "../components/ProgressTracker";
 import { UploadDropzone } from "../components/UploadDropzone";
 import type { AnalysisStageStatus, AnalysisUserOptions, OutputLanguage, UploadIntent } from "../files/types";
-import { runAnalysis } from "../services/analysisClient";
+import { dailyLimitMessage, imageLimitMessage, runAnalysis, SignInRequired } from "../services/analysisClient";
 import { saveAnalysisToHistory } from "../storage/history";
 import { visibleStageLabels } from "../analysis/stages";
 import { useSession } from "../auth/session-state";
@@ -60,6 +60,7 @@ export function AnalysePage() {
           <p>{fileId
             ? "Use the account that has access to the file. You’ll return here to review it before analysis."
             : "Sign in to choose files, review your settings and start analysis."}</p>
+          <p>Each registered account gets 10 analyses per day. Files submitted together count as one analysis. The limit resets at midnight UK time.</p>
           {fileId && <FilesReturn />}
         </section>
         <AuthChoiceDialog open mode="panel" next={next} onClose={() => undefined} />
@@ -70,6 +71,43 @@ export function AnalysePage() {
   return <AnalysisForm key={user.id || user.name} fileId={fileId} next={next} />;
 }
 
+type DailyQuota = { limit: number; remaining: number; resetAt: string };
+
+function useDailyQuota(running: boolean) {
+  const [quota, setQuota] = useState<DailyQuota | null>(null);
+  useEffect(() => {
+    if (running) return;
+    const controller = new AbortController();
+    let reset: number | undefined;
+    async function refresh() {
+      try {
+        const response = await fetchWithAuth("/api/analysis-quota", {
+          signal: controller.signal,
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+        });
+        if (!response.ok) throw new Error();
+        const { quota: value } = await response.json() as { quota: DailyQuota };
+        const delay = Date.parse(value.resetAt) - Date.now();
+        if (value.limit !== 10 || !Number.isInteger(value.remaining) || value.remaining < 0 ||
+            value.remaining > value.limit || !(delay > 0 && delay <= 26 * 60 * 60 * 1000)) throw new Error();
+        if (controller.signal.aborted) return;
+        setQuota(value);
+        reset = window.setTimeout(refresh, delay + 1000);
+      } catch {
+        // The server still enforces the limit if the counter is unavailable.
+        if (!controller.signal.aborted) setQuota(null);
+      }
+    }
+    void refresh();
+    return () => {
+      controller.abort();
+      window.clearTimeout(reset);
+    };
+  }, [running]);
+  return quota;
+}
+
 function AnalysisForm({ fileId, next }: { fileId: string | null; next: string }) {
   const navigate = useNavigate();
   const [retry, setRetry] = useState(0);
@@ -78,6 +116,8 @@ function AnalysisForm({ fileId, next }: { fileId: string | null; next: string })
   const [files, setFiles] = useState<File[]>([]);
   const importingFile = !!fileId && attachment?.id !== fileId && !importError;
   const [running, setRunning] = useState(false);
+  const quota = useDailyQuota(running);
+  const exhausted = quota?.remaining === 0;
   const [error, setError] = useState("");
   const [showAuthChoice, setShowAuthChoice] = useState(false);
   const [stages, setStages] = useState<AnalysisStageStatus[]>(visibleStageLabels);
@@ -93,6 +133,12 @@ function AnalysisForm({ fileId, next }: { fileId: string | null; next: string })
     generateMarkdown: true,
     generateLatex: true,
   });
+
+  useEffect(() => {
+    if (quota && !exhausted) {
+      setError((current) => current === dailyLimitMessage ? "" : current);
+    }
+  }, [quota, exhausted]);
 
   useEffect(() => {
     if (!fileId) return;
@@ -132,8 +178,14 @@ function AnalysisForm({ fileId, next }: { fileId: string | null; next: string })
   }
 
   async function submit() {
+    if (running || exhausted) return;
     if (files.length === 0) {
       setError("Upload at least one file before starting analysis.");
+      return;
+    }
+    const images = files.filter((file) => /\.(png|jpe?g|webp)$/i.test(file.name) || /^image\//i.test(file.type));
+    if (images.length > 1 || images.some((image) => image.size > 6 * 1024 * 1024)) {
+      setError(imageLimitMessage);
       return;
     }
     setRunning(true);
@@ -153,6 +205,7 @@ function AnalysisForm({ fileId, next }: { fileId: string | null; next: string })
       navigate(`/result/${result.id}`);
     } catch (caught) {
       trackProductEvent("analysis_failed", { fileCount: files.length });
+      if (caught instanceof SignInRequired) setShowAuthChoice(true);
       setError(caught instanceof Error ? caught.message : "Analysis failed.");
       setStages((current) => current.map((stage) => (stage.status === "running" ? { ...stage, status: "error" } : stage)));
     } finally {
@@ -162,15 +215,19 @@ function AnalysisForm({ fileId, next }: { fileId: string | null; next: string })
 
   return (
     <div className="analyse-page site-container">
-      {running && <AnalysisLoadingOverlay stages={stages} fileCount={files.length} />}
+      {running && <AnalysisLoadingOverlay fileCount={files.length} />}
 
       <section className="page-heading">
         <span className="eyebrow">ChemVault Lab</span>
         <h1>{fileId ? "Review files for analysis" : "Analyse lab records"}</h1>
-        <p>Choose notebooks, handouts or raw data. Check uncertain values in the results.</p>
+        <p>Lab uses a self-hosted AI model in the UK. Check uncertain values against your original records.</p>
+        <p className="analysis-quota" role="status">
+          <strong>{quota ? `${quota.remaining} of ${quota.limit} analyses left today` : "10 analyses per account per day"}</strong>
+          <span>Files submitted together count as one analysis. Resets at midnight UK time.</span>
+        </p>
       </section>
 
-      <div className="analysis-layout">
+      <div className="analysis-layout" inert={running}>
         <form className="analysis-form" onSubmit={(event) => event.preventDefault()}>
           {fileId && (
             <div className="files-import-status">
@@ -188,9 +245,6 @@ function AnalysisForm({ fileId, next }: { fileId: string | null; next: string })
                 )}
                 <FilesReturn />
               </div>
-              {showAuthChoice && (
-                <AuthChoiceDialog open mode="panel" next={next} onClose={() => setShowAuthChoice(false)} />
-              )}
             </div>
           )}
           <UploadDropzone files={files} onFilesChange={updateSelection} />
@@ -286,10 +340,15 @@ function AnalysisForm({ fileId, next }: { fileId: string | null; next: string })
             </div>
           </fieldset>
 
-          {error && <p className="form-error" role="alert">{error}</p>}
+          {(exhausted || error) && <p className="form-error" role="alert">
+            {exhausted ? dailyLimitMessage : error}
+          </p>}
+          {showAuthChoice && (
+            <AuthChoiceDialog open mode="panel" next={next} onClose={() => setShowAuthChoice(false)} />
+          )}
 
           <div className="form-actions">
-            <button className="button primary" type="button" onClick={() => void submit()} disabled={running || importingFile}>
+            <button className="button primary" type="button" onClick={() => void submit()} disabled={running || importingFile || exhausted}>
               <Play size={17} />
               {running ? "Analyzing" : "Start analysis"}
             </button>
@@ -327,11 +386,13 @@ function FilesReturn() {
   );
 }
 
-function AnalysisLoadingOverlay({ stages, fileCount }: { stages: AnalysisStageStatus[]; fileCount: number }) {
-  const activeStage =
-    stages.find((stage) => stage.status === "running") ||
-    stages.find((stage) => stage.status === "pending") ||
-    stages[stages.length - 1];
+function AnalysisLoadingOverlay({ fileCount }: { fileCount: number }) {
+  const [started] = useState(Date.now);
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const clock = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(clock);
+  }, [started]);
 
   return (
     <div className="analysis-loading-overlay" role="status" aria-live="polite" aria-label="Analysis in progress">
@@ -341,40 +402,20 @@ function AnalysisLoadingOverlay({ stages, fileCount }: { stages: AnalysisStageSt
             <Loader2 size={30} />
           </span>
           <div>
-            <span className="eyebrow">ChemVault Lab is working</span>
-            <h2>Analyzing uploaded lab records.</h2>
+            <span className="eyebrow">ChemVault Lab · UK server</span>
+            <h2>Analysing {fileCount} file{fileCount === 1 ? "" : "s"}</h2>
             <p>
-              Processing {fileCount} file{fileCount === 1 ? "" : "s"}. Keep this window open while Lab extracts text,
-              detects the experiment, and prepares the export files.
+              Keep this page open while Lab extracts the data and prepares your results.
+              This can take a few minutes. You only need to submit once.
             </p>
           </div>
         </div>
 
-        <div className="analysis-loading-current">
-          <span>Current stage</span>
-          <strong>{activeStage?.label || "Preparing analysis"}</strong>
-          <small>{activeStage?.detail || activeStage?.status || "running"}</small>
-        </div>
-
-        <div className="progress-list analysis-loading-progress">
-          {stages.map((stage) => (
-            <div className={`progress-step ${stage.status}`} key={stage.key}>
-              {loadingStatusIcon(stage.status)}
-              <div>
-                <strong>{stage.label}</strong>
-                <span>{stage.detail || stage.status}</span>
-              </div>
-            </div>
-          ))}
+        <div className="analysis-loading-current" role="timer" aria-live="off">
+          <span>Elapsed time</span>
+          <strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</strong>
         </div>
       </section>
     </div>
   );
-}
-
-function loadingStatusIcon(status: AnalysisStageStatus["status"]) {
-  if (status === "complete") return <CheckCircle2 size={18} />;
-  if (status === "running") return <Loader2 size={18} className="spin" />;
-  if (status === "warning" || status === "error") return <AlertTriangle size={18} />;
-  return <Circle size={18} />;
 }

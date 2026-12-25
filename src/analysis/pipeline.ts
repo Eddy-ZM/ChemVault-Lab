@@ -1,4 +1,5 @@
 import { createAIProvider } from "../ai/providers/factory";
+import { LocalModelProvider } from "../ai/providers/local";
 import type { AIProvider, AIProviderEnv, AIStageName } from "../ai/providers/types";
 import type { AnalysisPipelineResult, AnalysisStageStatus, AnalysisUserOptions, LabFileLike } from "../files/types";
 import { parseLabFiles } from "../parsers";
@@ -36,7 +37,10 @@ export async function analyseLabFiles(
   const provider = createAIProvider(env);
 
   updateStage(stages, "files_uploaded", "complete", `${files.length} file(s) received`);
-  const parsedBlocks = await hydrateOcrBlocks(await parseLabFiles(files), files, env);
+  const input = await parseLabFiles(files);
+  const parsedBlocks = provider instanceof LocalModelProvider
+    ? await provider.prepare(input, files)
+    : await hydrateOcrBlocks(input, files, env);
   const readableBlockCount = parsedBlocks.filter(hasReadableExtractedText).length;
   updateStage(
     stages,
@@ -65,6 +69,7 @@ export async function analyseLabFiles(
   updateStage(stages, "document_type_detected", "complete", `${classification.documents.length} document block(s) classified`);
 
   const experiment = reconcileExperimentDetection(experimentFallback, experimentCandidate);
+  if (options.experimentName?.trim()) experiment.experiment_title = options.experimentName.trim();
   updateStage(stages, "experiment_detected", "complete", experiment.experiment_type);
 
   const reactionFallback = detectReaction(parsedBlocks, experiment.experiment_type);
@@ -130,6 +135,7 @@ export async function analyseLabFiles(
     reinforceDeterministicEvidence(sanitizeAnalysis(analysis, provider, preFinalAnalysis), parsedBlocks, options),
     parsedBlocks,
   );
+  if (provider instanceof LocalModelProvider) analysis = provider.merge(analysis);
   updateStage(stages, "data_structured", "complete", `${analysis.raw_data.tables.length} table(s), ${analysis.reaction_table.length} chemical row(s)`);
 
   const excelBuffer = options.generateExcel ? await generateExcelWorkbook(analysis) : undefined;
@@ -181,6 +187,9 @@ async function runProviderStage<T>(
   fallback: T,
 ): Promise<T> {
   if (!provider.isConfigured()) return fallback;
+  if (provider instanceof LocalModelProvider) {
+    return provider.completeJson({ stage, system: "", user: "" }, fallback);
+  }
 
   try {
     return await provider.completeJson<T>(

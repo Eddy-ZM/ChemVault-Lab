@@ -286,6 +286,20 @@ code {
   max-width: 720px;
 }
 
+.page-heading .analysis-quota {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  max-width: none;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.analysis-quota strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
 .analysis-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;

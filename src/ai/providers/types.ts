@@ -21,7 +21,7 @@ export interface AIProviderEnv {
   DEEPSEEK_MODEL?: string;
   AI_STAGE_TIMEOUT_MS?: string;
   OPENAI_API_KEY?: string;
-  LOCAL_AI_ENDPOINT?: string;
+  localExtract?: (payload: unknown) => Promise<unknown>;
   OCR_PROVIDER?: string;
   OCR_API_KEY?: string;
   OCR_ENDPOINT?: string;

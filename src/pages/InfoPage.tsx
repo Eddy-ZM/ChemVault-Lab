@@ -44,16 +44,16 @@ const docs = {
     description: "Accepted formats and how Lab treats raw notebook and instrument data.",
     sections: [
       ["Formats", "PDF, DOCX, XLSX, CSV, PNG, JPG, JPEG, WEBP, TXT, ASC, JDX, and DX are accepted by the Lab upload flow."],
-      ["Parsing behavior", "DOCX and spreadsheets are parsed directly. PDFs use text extraction first. Images and scanned handwriting are routed through the OCR adapter and may be marked low confidence."],
+      ["Reading files", "Lab reads text from PDFs, DOCX files and spreadsheets. For a scanned PDF, convert the page to a PNG, JPEG or WebP image first. Each submission can include one image up to 6 MiB, 4,000,000 pixels in total and 4,096 pixels per side."],
       ["Privacy", "Server-side history is scoped to the signed-in ChemVault User System identity when authentication is configured."],
     ],
   },
   "ai-extraction": {
     title: "AI extraction",
-    description: "The Lab pipeline uses staged AI calls instead of one large all-purpose prompt.",
+    description: "Lab uses a self-hosted AI model in the UK to extract data from your records.",
     sections: [
       ["Stages", "Document classification, experiment detection, reaction context, chemicals and conditions, raw data, calculations, structured JSON, and Excel generation are separate stages."],
-      ["Providers", "DeepSeek is the default adapter for the current Lab build. The provider interface keeps room for OpenAI, local models, and other future adapters."],
+      ["Daily limit", "Each registered account gets 10 analyses per day. Submit files together to count them as one analysis. The limit resets at midnight UK time."],
       ["Accuracy rule", "If a value is not present in source files, it remains null or Missing and appears in Issues and Missing Data."],
     ],
   },
@@ -121,7 +121,7 @@ function FeaturesInfo() {
     <InfoShell eyebrow="Features" title="A merged Lab workspace for notebook extraction, review, search, and export." description="ChemVault Lab keeps the useful Extract product surface, but focuses it on experimental notebooks, handouts, raw data files, and standard lab-report outputs.">
       <div className="info-grid four">
         <InfoCard icon={<UploadCloud />} title="Scientific file ingestion" body="Upload PDFs, DOCX handouts, spreadsheet tables, CSV files, instrument exports, and notebook images." tags={["PDF", "DOCX", "XLSX", "CSV", "Images"]} />
-        <InfoCard icon={<FlaskConical />} title="Staged AI extraction" body="Classify documents, detect experiment type, infer reaction context, extract chemicals, and structure raw data." tags={["DeepSeek", "modular", "debuggable"]} />
+        <InfoCard icon={<FlaskConical />} title="AI extraction" body="Lab uses a self-hosted model in the UK to identify experiment details, extract chemicals and organise raw data." tags={["10 analyses per day", "Registered accounts"]} />
         <InfoCard icon={<ShieldCheck />} title="Evidence and uncertainty" body="Keep confidence labels, source references, missing data, and warnings visible in the result." tags={["confidence", "source", "Missing"]} />
         <InfoCard icon={<FileSpreadsheet />} title="Excel workbook output" body="Generate a real .xlsx workbook with seven structured sheets and analysis-specific raw data tables." tags={["XLSX", "JSON", "Markdown", "TeX"]} />
         <InfoCard icon={<BookOpenCheck />} title="Review workflow" body="Review low-confidence extraction, missing values, warnings, and uncertain reactions before using the result." tags={["warnings", "issues", "review"]} />
@@ -212,7 +212,7 @@ function SecurityInfo() {
     <InfoShell eyebrow="Security" title="Private lab files, explicit uncertainty, and environment-based secrets." description="ChemVault Lab avoids overstated compliance claims. The MVP focuses on practical file privacy, scoped sessions, clear AI provider boundaries, and honest extraction outputs.">
       <div className="info-grid three">
         <InfoCard icon={<Lock />} title="Private by default" body="Uploads and generated outputs are handled through API routes and storage bindings, not public static file paths." />
-        <InfoCard icon={<KeyRound />} title="No hardcoded secrets" body="DeepSeek, OpenAI, OCR, storage, database, JWT, and app URLs are read from environment variables." />
+        <InfoCard icon={<KeyRound />} title="AI processing" body="Lab runs AI extraction on a self-hosted server in the UK. Sign in with your ChemVault account to submit files." />
         <InfoCard icon={<ShieldCheck />} title="User System identity" body="Lab can accept ChemVault User System handoff and issue its own Lab session for private history." />
         <InfoCard icon={<AlertTriangle />} title="No invented data" body="Unknown reactions and absent measurements remain unknown, null, or Missing with confidence notes." />
         <InfoCard icon={<FlaskConical />} title="Chemistry safety boundary" body="Hazard notes are organized for awareness; the app does not optimize dangerous operations or bypass lab rules." />

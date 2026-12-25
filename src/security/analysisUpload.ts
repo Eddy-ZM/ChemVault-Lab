@@ -1,5 +1,6 @@
 import { requireSession } from "../auth/jwt";
 import type { ChemVaultLabBindings } from "../db/bindings";
+import { analysisWindow, reserveAnalysisQuota, type AnalysisQuota } from "./analysisQuota";
 import {
   analysisLimitsForPlan,
   BillingEntitlementError,
@@ -19,6 +20,8 @@ export type AuthorizedAnalysisUpload = {
   session: VerifiedSession;
   form: FormData;
   files: File[];
+  quota: AnalysisQuota;
+  releaseQuota: () => Promise<void>;
 };
 
 export type RejectedAnalysisUpload = {
@@ -28,21 +31,32 @@ export type RejectedAnalysisUpload = {
   files: [];
 };
 
+export async function requireAnalysisSession(request: Request, env: ChemVaultLabBindings) {
+  const session = await requireSession(request, env);
+  if (!session || !Number.isSafeInteger(session.exp) || session.exp <= Math.floor(Date.now() / 1000)) {
+    return rejected("Sign in to ChemVault Lab before analysing files.", 401);
+  }
+  if (session.provider !== "user-system" || typeof session.sub !== "string" || !/^user-system:\S+$/.test(session.sub)) {
+    return rejected("Use a registered ChemVault account for analysis.", 403, session, {}, "REGISTERED_ACCOUNT_REQUIRED");
+  }
+  return { error: null, session };
+}
+
 export async function authorizeAnalysisUpload(
   request: Request,
   env: ChemVaultLabBindings,
 ): Promise<AuthorizedAnalysisUpload | RejectedAnalysisUpload> {
-  const session = await requireSession(request, env);
-  if (!session) return rejected("Sign in to ChemVault Lab before uploading files.", 401);
+  const auth = await requireAnalysisSession(request, env);
+  if (auth.error) return auth;
+  const session = auth.session;
   if (!env.LAB_DB || !env.LAB_BUCKET) {
     return rejected("ChemVault Lab storage is temporarily unavailable. No files were accepted.", 503, session);
   }
 
   let limits: AnalysisPlanLimits;
   try {
-    const privileged = session.provider === "lab-local" && env.LAB_LOCAL_BILLING_BYPASS?.trim().toLowerCase() === "true";
-    const billing = await resolveBillingEntitlements(env, session.sub, { privileged });
-    limits = analysisLimitsForPlan(billing.plan, env);
+    const billing = await resolveBillingEntitlements(env, session.sub);
+    limits = analysisLimitsForPlan(billing.plan);
   } catch (error) {
     if (error instanceof BillingEntitlementError) return rejected(error.message, error.status, session, {}, error.code);
     return rejected("Billing entitlement service is unavailable.", 503, session, {}, "BILLING_UNAVAILABLE");
@@ -53,26 +67,35 @@ export async function authorizeAnalysisUpload(
     return rejected("The upload request exceeds the 55 MB limit.", 413, session);
   }
 
-  const rateLimit = await consumeAnalysisRateLimit(env.LAB_DB, session.sub, limits);
-  if (!rateLimit.allowed) {
+  const rateLimit = await consumeAnalysisRateLimit(env.LAB_DB, session.sub, limits).catch(() => null);
+  if (!rateLimit) return rejected("Analysis quota is unavailable. Try again later.", 503, session, {}, "QUOTA_UNAVAILABLE");
+  if (rateLimit.allowed === false) {
     return rejected(
       rateLimit.scope === "daily"
-        ? "Daily analysis quota reached for this plan. Upgrade the plan or try again tomorrow."
+        ? "Daily analysis quota reached. Try again after midnight UK time."
         : `Analysis rate limit reached. Try again in ${rateLimit.retryAfterSeconds} seconds.`,
       429,
       session,
       { "Retry-After": String(rateLimit.retryAfterSeconds) },
       rateLimit.scope === "daily" ? "ANALYSIS_DAILY_QUOTA_EXCEEDED" : "ANALYSIS_RATE_LIMITED",
+      rateLimit.scope === "daily" ? rateLimit.quota : undefined,
     );
   }
 
-  const form = await request.formData();
+  const form = await request.formData().catch(() => null);
+  if (!form) {
+    await rateLimit.releaseQuota();
+    return rejected("Expected a multipart file upload.", 400, session);
+  }
   const files = form.getAll("files").filter((value): value is File => value instanceof File);
   const singleFile = form.get("file");
   if (singleFile instanceof File && !files.includes(singleFile)) files.push(singleFile);
   const validationError = validateAnalysisFiles(files);
-  if (validationError) return rejected(validationError, 413, session);
-  return { error: null, session, form, files };
+  if (validationError) {
+    await rateLimit.releaseQuota();
+    return rejected(validationError, 413, session);
+  }
+  return { error: null, session, form, files, quota: rateLimit.quota, releaseQuota: rateLimit.releaseQuota };
 }
 
 export function validateAnalysisFiles(files: Pick<File, "name" | "size">[]): string | null {
@@ -93,31 +116,22 @@ export function analysisMinuteBucket(now = Date.now()) {
 }
 
 export function analysisDayBucket(now = Date.now()) {
-  const date = new Date(now);
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())).toISOString();
+  return analysisWindow(now).start;
 }
 
 export async function consumeAnalysisRateLimit(db: D1Database, ownerId: string, limits: AnalysisPlanLimits, now = Date.now()) {
   const windowStart = analysisMinuteBucket(now);
   const minuteCount = await incrementUsageBucket(db, `${ownerId}:minute:${windowStart}`, ownerId, windowStart);
   const minuteRetry = Math.max(1, 60 - Math.floor((now % 60_000) / 1000));
-  if (minuteCount > limits.perMinute) return { allowed: false, scope: "minute" as const, retryAfterSeconds: minuteRetry };
+  if (minuteCount > limits.perMinute) return { allowed: false as const, scope: "minute" as const, retryAfterSeconds: minuteRetry };
 
-  const dayStart = analysisDayBucket(now);
-  const dayCount = await incrementUsageBucket(db, `${ownerId}:day:${dayStart}`, ownerId, dayStart);
   await db
     .prepare("DELETE FROM lab_analysis_rate_limits WHERE window_start < ?")
     .bind(new Date(now - 31 * 24 * 60 * 60 * 1000).toISOString())
     .run();
-  if (dayCount > limits.perDay) {
-    const nextDay = Date.parse(dayStart) + 24 * 60 * 60 * 1000;
-    return { allowed: false, scope: "daily" as const, retryAfterSeconds: Math.max(1, Math.ceil((nextDay - now) / 1000)) };
-  }
-  return {
-    allowed: true,
-    scope: null,
-    retryAfterSeconds: 0,
-  };
+  const reservation = await reserveAnalysisQuota(db, ownerId, now);
+  if (reservation.allowed === false) return { ...reservation, scope: "daily" as const };
+  return { ...reservation, scope: null, retryAfterSeconds: 0 };
 }
 
 async function incrementUsageBucket(db: D1Database, id: string, ownerId: string, windowStart: string) {
@@ -130,7 +144,8 @@ async function incrementUsageBucket(db: D1Database, id: string, ownerId: string,
     )
     .bind(id, ownerId, windowStart)
     .first<{ request_count: number }>();
-  return Number(row?.request_count || 1);
+  if (!row || !Number.isSafeInteger(row.request_count) || row.request_count < 1) throw new Error("Invalid analysis rate limit");
+  return row.request_count;
 }
 
 function rejected(
@@ -139,9 +154,10 @@ function rejected(
   session: VerifiedSession | null = null,
   headers: HeadersInit = {},
   code = "ANALYSIS_UPLOAD_REJECTED",
+  quota?: AnalysisQuota,
 ): RejectedAnalysisUpload {
   return {
-    error: Response.json({ error: message, code }, { status, headers: { "Cache-Control": "no-store", ...headers } }),
+    error: Response.json({ error: message, code, quota }, { status, headers: { "Cache-Control": "no-store", ...headers } }),
     session,
     form: null,
     files: [],

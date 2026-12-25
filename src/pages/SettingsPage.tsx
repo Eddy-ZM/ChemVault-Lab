@@ -63,10 +63,10 @@ export function SettingsPage() {
         <article className="settings-panel">
           <Settings size={22} />
           <h2>Processing</h2>
-          <p>AI provider, OCR provider, storage, and database bindings are configured through environment variables.</p>
+          <p>AI extraction runs on a self-hosted server in the UK.</p>
           <div className="settings-list">
-            <span>Analysis engine: configured workspace default</span>
-            <span>OCR: document text recognition when available</span>
+            <span>10 analyses per account per day, resetting at midnight UK time</span>
+            <span>Files submitted together count as one analysis</span>
             <span>Storage: local history with cloud sync when enabled</span>
           </div>
         </article>

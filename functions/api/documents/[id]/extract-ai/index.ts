@@ -12,7 +12,7 @@ export const onRequestPost: PagesFunction<ChemVaultLabBindings> = async ({ reque
       selectedChunkIds: [],
       estimatedInputTokens: 0,
       estimatedOutputTokens: 0,
-      model: env.DEEPSEEK_MODEL || "lab-pipeline",
+      model: "qwen3.5:35b",
       estimatedCostUsd: 0,
       warning: "Analysis has already been completed by ChemVault Lab.",
     },

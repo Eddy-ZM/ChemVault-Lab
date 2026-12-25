@@ -27,13 +27,14 @@ export class BillingEntitlementError extends Error {
 }
 
 const validPlans = new Set<BillingPlan>(["anonymous", "free", "pro", "team", "enterprise", "admin"]);
-const defaultLimits: Record<BillingPlan, AnalysisPlanLimits> = {
-  anonymous: { perMinute: 0, perDay: 0 },
-  free: { perMinute: 2, perDay: 3 },
-  pro: { perMinute: 10, perDay: 50 },
-  team: { perMinute: 30, perDay: 250 },
-  enterprise: { perMinute: 60, perDay: 1000 },
-  admin: { perMinute: 120, perDay: 5000 },
+export const ANALYSIS_DAILY_LIMIT = 10;
+const minuteLimits: Record<BillingPlan, number> = {
+  anonymous: 0,
+  free: 2,
+  pro: 10,
+  team: 30,
+  enterprise: 60,
+  admin: 120,
 };
 
 export async function resolveBillingEntitlements(
@@ -78,18 +79,9 @@ export async function resolveBillingEntitlements(
   return { plan, source: "billing", enforced: mode === "enforce" };
 }
 
-export function analysisLimitsForPlan(plan: BillingPlan, env: ChemVaultLabBindings): AnalysisPlanLimits {
-  const limits = defaultLimits[plan];
-  const dailyOverride = plan === "free"
-    ? env.ANALYSIS_FREE_DAILY_LIMIT
-    : plan === "pro"
-      ? env.ANALYSIS_PRO_DAILY_LIMIT
-      : plan === "team"
-        ? env.ANALYSIS_TEAM_DAILY_LIMIT
-        : plan === "enterprise" || plan === "admin"
-          ? env.ANALYSIS_ENTERPRISE_DAILY_LIMIT
-          : undefined;
-  return { ...limits, perDay: positiveInteger(dailyOverride) ?? limits.perDay };
+export function analysisLimitsForPlan(plan: BillingPlan): AnalysisPlanLimits {
+  // Old per-plan environment overrides must not change the shared local inference budget.
+  return { perMinute: minuteLimits[plan], perDay: plan === "anonymous" ? 0 : ANALYSIS_DAILY_LIMIT };
 }
 
 export function billingEnforcementMode(env: ChemVaultLabBindings): BillingEnforcementMode {
@@ -116,9 +108,4 @@ function normalizePlan(value: unknown): BillingPlan | null {
   if (typeof value !== "string") return null;
   const plan = value.trim().toLowerCase() as BillingPlan;
   return validPlans.has(plan) ? plan : null;
-}
-
-function positiveInteger(value: string | undefined): number | null {
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }

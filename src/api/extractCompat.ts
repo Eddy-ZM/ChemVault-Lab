@@ -1,10 +1,10 @@
-import { analyseLabFiles } from "../analysis/pipeline";
+import { analyseAndPersist, analysisError, validOptions } from "./localAnalysis";
 import { requireSession, type LabSession } from "../auth/jwt";
 import type { ChemVaultLabBindings } from "../db/bindings";
 import type { AnalysisPipelineResult, AnalysisUserOptions, StoredAnalysisRecord } from "../files/types";
 import type { LabAnalysis, ReactionRow } from "../schemas/labSchema";
 import { authorizeAnalysisUpload } from "../security/analysisUpload";
-import { getPersistedAnalysis, listPersistedHistory, persistAnalysis } from "../storage/serverStore";
+import { getPersistedAnalysis, listPersistedHistory } from "../storage/serverStore";
 
 type LabRecordsResult =
   | { error: Response; session: null; records: StoredAnalysisRecord[] }
@@ -61,23 +61,17 @@ export async function requireLabRecord(request: Request, env: ChemVaultLabBindin
 export async function analyseCompatUpload(request: Request, env: ChemVaultLabBindings): Promise<LabUploadResult> {
   const upload = await authorizeAnalysisUpload(request, env);
   if (upload.error) return { error: upload.error, session: upload.session, result: null };
-  const { session, form, files } = upload;
-
-  const metadata = readAnalysisOptions(form);
-  const result = await analyseLabFiles(files, metadata, {
-    AI_PROVIDER: env.AI_PROVIDER,
-    DEEPSEEK_API_KEY: env.DEEPSEEK_API_KEY,
-    DEEPSEEK_BASE_URL: env.DEEPSEEK_BASE_URL,
-    DEEPSEEK_MODEL: env.DEEPSEEK_MODEL,
-    AI_STAGE_TIMEOUT_MS: env.AI_STAGE_TIMEOUT_MS,
-    OPENAI_API_KEY: env.OPENAI_API_KEY,
-    AI: env.AI,
-    OCR_PROVIDER: env.OCR_PROVIDER,
-    OCR_API_KEY: env.OCR_API_KEY,
-    OCR_ENDPOINT: env.OCR_ENDPOINT,
-  });
-  await persistAnalysis(env, result, files, session.sub);
-  return { error: null, session, result };
+  const { session, form } = upload;
+  const options = readAnalysisOptions(form);
+  if (!options) {
+    await upload.releaseQuota();
+    return { error: Response.json({ error: "Invalid metadata." }, { status: 400 }), session, result: null };
+  }
+  try {
+    return { error: null, session, result: await analyseAndPersist(env, upload, options) };
+  } catch (error) {
+    return { error: analysisError(error), session, result: null };
+  }
 }
 
 export function toDocument(record: StoredAnalysisRecord, session?: LabSession | null) {
@@ -313,9 +307,10 @@ export function jsonUnsupported(message = "This Extract API surface has moved in
   return Response.json({ error: message, replacement: "Use ChemVault Lab routes under /api on lab.chemvault.science." }, { status: 410 });
 }
 
-function readAnalysisOptions(form: FormData): AnalysisUserOptions {
+function readAnalysisOptions(form: FormData): AnalysisUserOptions | null {
   const metadataRaw = String(form.get("metadata") || "{}");
   const parsed = parseMetadata(metadataRaw);
+  if (!validOptions(parsed)) return null;
   return {
     uploadIntent: parsed.uploadIntent || "Auto detect",
     experimentName: parsed.experimentName || String(form.get("experimentName") || ""),
@@ -330,11 +325,11 @@ function readAnalysisOptions(form: FormData): AnalysisUserOptions {
   };
 }
 
-function parseMetadata(metadataRaw: string): Partial<AnalysisUserOptions> {
+function parseMetadata(metadataRaw: string): Partial<AnalysisUserOptions> | null {
   try {
     return JSON.parse(metadataRaw) as Partial<AnalysisUserOptions>;
   } catch {
-    return {};
+    return null;
   }
 }
 

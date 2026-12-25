@@ -32,13 +32,7 @@ npm audit --omit=dev
 Use `.env.local` for Vite/local fallback and `.dev.vars` for Wrangler Pages Functions. Both are ignored by git.
 
 ```env
-AI_PROVIDER=deepseek
-DEEPSEEK_API_KEY=
-DEEPSEEK_BASE_URL=https://api.deepseek.com
-DEEPSEEK_MODEL=deepseek-v4-flash
-AI_STAGE_TIMEOUT_MS=15000
-OPENAI_API_KEY=
-LOCAL_AI_ENDPOINT=
+AI_PROVIDER=local
 STORAGE_BUCKET=
 DATABASE_URL=
 JWT_SECRET=
@@ -49,14 +43,12 @@ USER_SYSTEM_EXCHANGE_ENDPOINT=
 USER_SYSTEM_CLIENT_ID=
 USER_SYSTEM_CLIENT_SECRET=
 USER_SYSTEM_REQUIRED_SERVICE=chemvault-lab
-OCR_PROVIDER=cloudflare
-OCR_API_KEY=
-OCR_ENDPOINT=
+OCR_PROVIDER=local
 APP_BASE_URL=http://localhost:5173
 NODE_ENV=development
 ```
 
-`JWT_SECRET` enables Lab's own session token after a successful ChemVault User System handoff. `LAB_ACCESS_CODE` keeps the local fallback login available for development or private test workspaces. `OCR_PROVIDER=cloudflare` uses the Cloudflare Workers AI `AI.toMarkdown()` binding for scanned PDFs and images. `OCR_PROVIDER=cloud` remains available for a third-party OCR endpoint that accepts JSON with `file_name`, `mime_type`, and `content_base64`, then returns `text` plus optional `confidence`.
+`JWT_SECRET` secures the session issued after a ChemVault User System handoff. The access-code fallback supports development only. Analysis requires a registered account.
 
 ## Uploading Files
 
@@ -191,7 +183,7 @@ The app is wired for ChemVault User System sign-in:
 
 The primary sign-in button sends users to `USER_SYSTEM_URL/api/auth/handoff/start?returnTo=<Lab callback>`. If the user is not already signed in, User System redirects them to login and then resumes the handoff route. The handoff route appends a short-lived token to the Lab callback. Lab verifies it through `USER_SYSTEM_PROFILE_ENDPOINT` or exchanges a one-time code through `USER_SYSTEM_EXCHANGE_ENDPOINT`, then issues a ChemVault Lab JWT for private history and artifact downloads.
 
-Local fallback login remains available through `LAB_ACCESS_CODE`. Signed-in analyses are associated with the Lab JWT subject and can be listed from `/history`. Anonymous analyses still work and fall back to temporary/local storage.
+Each registered account receives 10 analyses per day, resetting at midnight in `Europe/London`, including seasonal clock changes. A combined submission consumes one slot. The API reserves it atomically and releases it on validation or extraction failure. Minute limits still apply. `GET /api/analysis-quota` returns `quota.limit`, `quota.remaining` and `quota.resetAt` for the signed-in account. Private results appear in `/history`.
 
 ## API Routes
 
@@ -217,7 +209,9 @@ The analysis pipeline stays staged:
 7. Generate structured JSON
 8. Generate Excel, Markdown, and LaTeX artifacts
 
-DeepSeek is the default AI provider. OpenAI and local model provider ports are present for later switching.
+Production uploads make one structured extraction request to a self-hosted Qwen3.5 35B worker in the UK. The worker polls `POST /api/internal/local-extract` over HTTPS using signed, timestamped requests. Only its P-256 public key is embedded in Pages. The private key stays on the worker. The API fails closed if the worker is unavailable and never falls back to a hosted model.
+
+Cloudflare handles file upload, parsing, private storage and the short-lived queue. The worker receives document excerpts and any supported image for this request. Check quoted measurements against the original records. Long inputs may be sampled, and image transcriptions always require review.
 
 ## Excel Output
 
@@ -241,13 +235,13 @@ chemvault_lab_<experiment_slug>_<date>.xlsx
 
 ## Cloudflare Persistence
 
-D1 and R2 are optional but supported.
+D1 and R2 are required for analysis.
 
-Create a D1 database and apply the migration:
+For a fresh deployment, create a D1 database and apply the migrations in filename order.
 
 ```bash
 wrangler d1 create chemvault-lab
-wrangler d1 execute chemvault-lab --file migrations/0001_initial.sql
+wrangler d1 migrations apply chemvault-lab --local
 ```
 
 Create an R2 bucket:
@@ -268,12 +262,10 @@ database_id = "<cloudflare-d1-database-id>"
 binding = "LAB_BUCKET"
 bucket_name = "chemvault-lab"
 
-[ai]
-binding = "AI"
 ```
 
 When both bindings exist, signed-in analyses are written to D1 and private artifacts/source files are stored in R2 under owner-scoped keys.
-The `AI` binding enables Cloudflare Workers AI Markdown Conversion for scanned PDFs and image OCR.
+The queue can create its own table on first use. It deletes temporary payloads on pickup and retries expired object cleanup during signed polls. This does not delete owner-scoped history.
 
 ## Cloudflare Deployment
 
@@ -281,11 +273,7 @@ The `AI` binding enables Cloudflare Workers AI Markdown Conversion for scanned P
 2. Build command: `npm run build`
 3. Output directory: `dist`
 4. Add environment variables and secrets:
-   - `AI_PROVIDER`
-   - `DEEPSEEK_API_KEY`
-   - `DEEPSEEK_BASE_URL`
-   - `DEEPSEEK_MODEL`
-   - `AI_STAGE_TIMEOUT_MS` (optional, defaults to 15000 ms)
+   - `AI_PROVIDER=local` and `OCR_PROVIDER=local`
    - `JWT_SECRET`
    - `LAB_ACCESS_CODE`
    - `USER_SYSTEM_URL`
@@ -294,12 +282,9 @@ The `AI` binding enables Cloudflare Workers AI Markdown Conversion for scanned P
    - `USER_SYSTEM_CLIENT_ID`
    - `USER_SYSTEM_CLIENT_SECRET`
    - `USER_SYSTEM_REQUIRED_SERVICE`
-   - `OCR_PROVIDER`
-   - `OCR_API_KEY` if `OCR_PROVIDER=cloud`
-   - `OCR_ENDPOINT` if `OCR_PROVIDER=cloud`
    - `APP_BASE_URL`
    - `NODE_ENV`
-5. Add D1/R2 bindings if persistent private history is needed.
+5. Configure the D1 and R2 bindings, and provision the worker with the matching signing key. Confirm that the model is healthy before approving the release.
 
 ## Safety Rules
 
@@ -313,7 +298,7 @@ The `AI` binding enables Cloudflare Workers AI Markdown Conversion for scanned P
 ## Current Limits
 
 - User System SSO requires the User System deployment to include the `/api/auth/handoff/start` and `/api/auth/handoff/verify` routes.
-- OCR is configured through Cloudflare Workers AI by default; third-party OCR endpoints can still be added with `OCR_PROVIDER=cloud`.
+- Each submission can include one PNG, JPEG or WebP image up to 6 MiB, 4 million pixels and 4096 pixels per side. Export image-only PDF pages as images before uploading.
 - JCAMP-DX and HPLC text exports are supported, but proprietary binary instrument files still need dedicated adapters.
 - Chemical structure drawing and ELN-grade database workflows are not included yet.
 

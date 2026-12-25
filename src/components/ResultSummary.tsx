@@ -43,8 +43,7 @@ export function ResultSummary({ record }: ResultSummaryProps) {
             <strong>What this means</strong>
             <p>
               If this result was opened from history, it may be an older saved analysis and will not be reprocessed
-              automatically. Re-upload text-readable PDFs to run the current parser. Scanned notebook photos or image-only
-              PDFs still need OCR before structured chemicals, steps, and raw tables can be extracted.
+              automatically. For a scanned PDF, convert the page to a clear image within the upload limits and try again.
             </p>
             <div className="diagnostic-actions">
               <Link className="button primary" to="/analyse">

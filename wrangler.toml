@@ -3,7 +3,7 @@ compatibility_date = "2026-07-07"
 pages_build_output_dir = "dist"
 
 [vars]
-AI_PROVIDER = "deepseek"
+AI_PROVIDER = "local"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEEPSEEK_MODEL = "deepseek-v4-flash"
 APP_BASE_URL = "https://lab.chemvault.science"
@@ -12,14 +12,14 @@ USER_SYSTEM_PROFILE_ENDPOINT = "/api/auth/handoff/verify"
 USER_SYSTEM_REQUIRED_SERVICE = "chemvault-lab"
 FILES_SERVICE_ORIGIN = "https://file.chemvault.science"
 NOTIFICATIONS_EVENT_URL = "https://notify.chemvault.science/api/internal/events"
-OCR_PROVIDER = "cloudflare"
+OCR_PROVIDER = "local"
 NODE_ENV = "production"
 BILLING_API_ORIGIN = "https://chemvault.science"
 BILLING_ENFORCEMENT_MODE = "shadow"
-ANALYSIS_FREE_DAILY_LIMIT = "3"
-ANALYSIS_PRO_DAILY_LIMIT = "50"
-ANALYSIS_TEAM_DAILY_LIMIT = "250"
-ANALYSIS_ENTERPRISE_DAILY_LIMIT = "1000"
+ANALYSIS_FREE_DAILY_LIMIT = "10"
+ANALYSIS_PRO_DAILY_LIMIT = "10"
+ANALYSIS_TEAM_DAILY_LIMIT = "10"
+ANALYSIS_ENTERPRISE_DAILY_LIMIT = "10"
 
 # Configure the same dedicated secret in User Center and every lifecycle service:
 # wrangler pages secret put LIFECYCLE_SERVICE_SECRET --project-name chemvault-lab

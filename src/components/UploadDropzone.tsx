@@ -1,6 +1,7 @@
 import { FileSpreadsheet, FileText, ImageIcon, UploadCloud, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { acceptedInputTypes } from "../files/fileTypes";
+import { imageLimitMessage } from "../services/analysisClient";
 
 interface UploadDropzoneProps {
   files: File[];
@@ -49,7 +50,8 @@ export function UploadDropzone({ files, onFilesChange }: UploadDropzoneProps) {
         <UploadCloud size={26} />
         <span>Drop files or choose documents</span>
       </button>
-      <p>PDF, DOCX, XLSX, CSV, PNG, JPG, JPEG, WEBP, TXT, ASC, JDX, and DX are accepted.</p>
+      <p>Text PDFs, DOCX, XLSX, CSV, TXT, ASC, JDX and DX. For a scanned PDF, convert the page to an image first.</p>
+      <p>{imageLimitMessage}</p>
 
       {files.length > 0 && (
         <div className="file-list" aria-live="polite">
