@@ -47,11 +47,11 @@ beforeEach(async () => {
   } as unknown as R2Bucket;
   keys = await crypto.subtle.generateKey({name: "ECDSA", namedCurve: "P-256"}, false, ["sign", "verify"]);
   const importKey = crypto.subtle.importKey.bind(crypto.subtle);
-  const spki = await crypto.subtle.exportKey("spki", keys.publicKey);
+  const jwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
   // Use a disposable test public key but exercise actual signing and verification.
   vi.spyOn(crypto.subtle, "importKey").mockImplementation((format, _data, algo, extractable, usage) => {
-    if (format !== "spki" || Array.from(usage).join() !== "verify") throw new Error("Unexpected key import");
-    return importKey("spki", spki, algo as EcKeyImportParams, extractable, usage);
+    if (format !== "jwk" || Array.from(usage).join() !== "verify") throw new Error("Unexpected key import");
+    return importKey("jwk", jwk, algo as EcKeyImportParams, extractable, usage);
   });
 });
 
