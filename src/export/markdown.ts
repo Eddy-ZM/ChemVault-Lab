@@ -1,4 +1,5 @@
 import type { LabAnalysis } from "../schemas/labSchema";
+import { reviewReportRows } from "../api/reviewItems.ts";
 
 export function generateMarkdownSummary(analysis: LabAnalysis): string {
   const summary = analysis.experiment_summary;
@@ -45,6 +46,13 @@ export function generateMarkdownSummary(analysis: LabAnalysis): string {
     ...analysis.warnings.map((warning) => `- ${warning.type}: ${warning.message} (${warning.severity})`),
   ];
 
+  const review = reviewReportRows(analysis);
+  if (review.length) {
+    lines.push("", "## Normalization and review", "", "Original extracted values are preserved above.", "");
+    for (const row of review) {
+      lines.push("- " + row.filter(Boolean).join(" · ").replace(/[\r\n]+/g, " ").replace(/[<>&]/g, (c) => `&#${c.charCodeAt(0)};`));
+    }
+  }
   return lines.join("\n");
 }
 

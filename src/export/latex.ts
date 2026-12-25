@@ -1,4 +1,5 @@
 import type { LabAnalysis } from "../schemas/labSchema";
+import { reviewReportRows } from "../api/reviewItems.ts";
 
 export function generateLatexSummary(analysis: LabAnalysis): string {
   const summary = analysis.experiment_summary;
@@ -115,6 +116,7 @@ export function generateLatexSummary(analysis: LabAnalysis): string {
       analysis.warnings.map((warning) => [warning.type, warning.message, warning.severity]),
     ),
     "",
+    listBlock("Normalization and review", reviewReportRows(analysis).map((row) => row.filter(Boolean).join(" / "))),
     "\\end{document}",
     "",
   ].join("\n");

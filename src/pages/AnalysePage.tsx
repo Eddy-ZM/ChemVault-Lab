@@ -1,3 +1,4 @@
+import { useProjects } from "../hooks/useProjects";
 import { Loader2, Play, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -110,6 +111,8 @@ function useDailyQuota(running: boolean) {
 
 function AnalysisForm({ fileId, next }: { fileId: string | null; next: string }) {
   const navigate = useNavigate();
+  const {projects} = useProjects();
+  const projectId = new URLSearchParams(useLocation().search).get("projectId") || "";
   const [retry, setRetry] = useState(0);
   const [importError, setImportError] = useState("");
   const [attachment, setAttachment] = useState<{ id: string; file: File } | null>(null);
@@ -122,6 +125,7 @@ function AnalysisForm({ fileId, next }: { fileId: string | null; next: string })
   const [showAuthChoice, setShowAuthChoice] = useState(false);
   const [stages, setStages] = useState<AnalysisStageStatus[]>(visibleStageLabels);
   const [options, setOptions] = useState<AnalysisUserOptions>({
+    projectId,
     uploadIntent: "Auto detect",
     experimentName: "",
     courseName: "",
@@ -229,6 +233,11 @@ function AnalysisForm({ fileId, next }: { fileId: string | null; next: string })
 
       <div className="analysis-layout" inert={running}>
         <form className="analysis-form" onSubmit={(event) => event.preventDefault()}>
+          {projects.length > 0 && <label>Project
+            <select value={options.projectId || projects[0].id} onChange={event => setOptions({...options,projectId:event.target.value})}>
+              {projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
+            </select>
+          </label>}
           {fileId && (
             <div className="files-import-status">
               {importingFile && <p role="status">Importing your document from Files…</p>}

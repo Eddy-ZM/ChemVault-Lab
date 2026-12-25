@@ -64,6 +64,7 @@ export async function reserveAnalysisQuota(db: D1Database, ownerId: string, now 
   }
   return {
     allowed: true as const,
+    reservationId: id,
     quota,
     // Deleting our own reservation is idempotent even after midnight,
     // on retries, or when other uploads for this account finish first.

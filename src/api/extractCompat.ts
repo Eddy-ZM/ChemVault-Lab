@@ -1,10 +1,18 @@
+import { personalProject, personalWorkspace } from "../storage/projects";
 import { analyseAndPersist, analysisError, validOptions } from "./localAnalysis";
 import { requireSession, type LabSession } from "../auth/jwt";
 import type { ChemVaultLabBindings } from "../db/bindings";
 import type { AnalysisPipelineResult, AnalysisUserOptions, StoredAnalysisRecord } from "../files/types";
-import type { LabAnalysis, ReactionRow } from "../schemas/labSchema";
+import type { ReactionRow } from "../schemas/labSchema";
+import {
+  reviewState,
+  toReviewItems,
+  type ReviewStatus,
+  type NormalizedRecord,
+  type ImportedRecord,
+} from "./reviewItems";
 import { authorizeAnalysisUpload } from "../security/analysisUpload";
-import { getPersistedAnalysis, listPersistedHistory } from "../storage/serverStore";
+import { analysisMetadata, getPersistedAnalysis, listPersistedHistory } from "../storage/serverStore";
 
 type LabRecordsResult =
   | { error: Response; session: null; records: StoredAnalysisRecord[] }
@@ -21,13 +29,31 @@ type LabUploadResult =
 export async function requireLabRecords(request: Request, env: ChemVaultLabBindings): Promise<LabRecordsResult> {
   const session = await requireSession(request, env);
   if (!session) return { error: authError(), session: null, records: [] as StoredAnalysisRecord[] };
-  return { error: null, session, records: await listPersistedHistory(env, session.sub) };
+  const params = new URL(request.url).searchParams;
+  const project = params.get("projectId") || params.get("project_id");
+  const documentId = params.get("documentId") || params.get("document_id");
+  const records = await listPersistedHistory(env, session.sub);
+  return {
+    error: null,
+    session,
+    records: records.filter(
+      (row) =>
+        (!project || row.projectId === project) &&
+        (!documentId || row.id === documentId || row.id === "extract-" + documentId),
+    ),
+  };
 }
 
-export async function requireLabRecord(request: Request, env: ChemVaultLabBindings, id: string): Promise<LabRecordResult> {
+export async function requireLabRecord(
+  request: Request,
+  env: ChemVaultLabBindings,
+  id: string,
+): Promise<LabRecordResult> {
   const session = await requireSession(request, env);
   if (!session) return { error: authError(), session: null, record: null };
-  const stored = await getPersistedAnalysis(env, id, session.sub);
+  const stored =
+    (await getPersistedAnalysis(env, id, session.sub)) ??
+    (await getPersistedAnalysis(env, "extract-" + id, session.sub));
   if (!stored) {
     return {
       error: Response.json({ error: "Lab analysis not found." }, { status: 404 }),
@@ -39,6 +65,7 @@ export async function requireLabRecord(request: Request, env: ChemVaultLabBindin
     error: null,
     session,
     record: {
+      ...(await analysisMetadata(env, session.sub, stored.id)),
       id: stored.id,
       date: stored.createdAt,
       experimentTitle: stored.analysis.experiment_summary.experiment_title || "Untitled experiment",
@@ -77,13 +104,14 @@ export async function analyseCompatUpload(request: Request, env: ChemVaultLabBin
 export function toDocument(record: StoredAnalysisRecord, session?: LabSession | null) {
   return {
     id: record.id,
-    projectId: defaultProjectId(session),
-    filename: record.excelFilename,
-    originalFilename: `${record.experimentTitle}.lab`,
-    fileType: "lab-analysis",
-    mimeType: "application/vnd.chemvault.lab+json",
-    storageKey: `lab/analyses/${record.id}`,
-    fileSizeBytes: JSON.stringify(record.analysis).length,
+    projectId: record.projectId ?? defaultProjectId(session),
+    filename: record.sources?.[0]?.name || record.excelFilename,
+    originalFilename: record.sources?.[0]?.name || record.analysis.experiment_summary.source_files[0] || null,
+    fileType: record.sources?.[0]?.name.split(".").pop()?.toLowerCase() || "lab-analysis",
+    mimeType: record.sources?.[0]?.type || "application/vnd.chemvault.lab+json",
+    sources: record.sources ?? [],
+    storageKey: null,
+    fileSizeBytes: record.sources?.reduce((sum, file) => sum + file.size, 0) ?? null,
     status: "review_ready",
     createdAt: record.date,
     updatedAt: record.date,
@@ -93,21 +121,16 @@ export function toDocument(record: StoredAnalysisRecord, session?: LabSession | 
   };
 }
 
-export function toUploadResponse(result: AnalysisPipelineResult, session?: LabSession | null) {
-  const record = pipelineResultToRecord(result);
+export function toUploadResponse(
+  result: AnalysisPipelineResult,
+  session?: LabSession | null,
+  metadata?: Partial<StoredAnalysisRecord>,
+) {
+  const record = { ...pipelineResultToRecord(result), ...metadata };
   return {
     document: toDocument(record, session),
     job: toJob(record),
     downloads: record.remoteDownloads,
-  };
-}
-
-export function toBatchUploadResponse(result: AnalysisPipelineResult, session?: LabSession | null) {
-  return {
-    batchJobId: `lab-batch-${result.id}`,
-    documents: result.fileCount,
-    jobs: [toJob(pipelineResultToRecord(result))],
-    document: toDocument(pipelineResultToRecord(result), session),
   };
 }
 
@@ -123,82 +146,106 @@ export function toJob(record: StoredAnalysisRecord) {
   };
 }
 
-export function toReviewItems(record: StoredAnalysisRecord) {
-  return [
-    ...record.analysis.missing_data.map((item, index) => ({
-      id: `${record.id}:missing:${index}`,
-      documentId: record.id,
-      recordType: "metadata",
-      recordId: null,
-      status: "needs_review",
-      issueType: "missing_data",
-      message: `${item.item}: ${item.why_it_matters}`,
-      extractedData: {
-        item: item.item,
-        suggestedUserCheck: item.suggested_user_check,
-        severity: item.severity,
-      },
-      evidence: null,
-      confidence: severityConfidence(item.severity),
-      createdAt: record.date,
-      updatedAt: record.date,
-    })),
-    ...record.analysis.warnings.map((warning, index) => ({
-      id: `${record.id}:warning:${index}`,
-      documentId: record.id,
-      recordType: "metadata",
-      recordId: null,
-      status: "needs_review",
-      issueType: warning.type || "warning",
-      message: warning.message,
-      extractedData: {
-        severity: warning.severity,
-      },
-      evidence: null,
-      confidence: warning.severity === "high" ? 0.35 : warning.severity === "low" ? 0.75 : 0.55,
-      createdAt: record.date,
-      updatedAt: record.date,
-    })),
-  ];
+export { toReviewItems } from "./reviewItems";
+
+// Restore the original Extract column values and stable IDs. The Lab tables are
+// only a summary of that data, especially for documents with multiple reactions.
+function fromOrigin<T extends { id: string; documentId: string }>(template: T, source?: ImportedRecord): T {
+  if (!source) return template;
+  const projected = { ...template };
+  for (const key of Object.keys(template)) {
+    if (key === "documentId") continue;
+    const column = key.replace(/[A-Z]/g, (letter) => "_" + letter.toLowerCase());
+    if (Object.hasOwn(source, column)) Object.assign(projected, { [key]: source[column] });
+  }
+  return projected;
 }
 
 export function toScientificDatabase(records: StoredAnalysisRecord[]) {
+  const statuses = new Map<string, ReviewStatus>();
+  const normalized = new Map<string, NormalizedRecord>();
+  for (const record of records) {
+    for (const [id, row] of Object.entries(reviewState(record.analysis).normalized_records || {}))
+      normalized.set(id, row);
+    for (const item of toReviewItems(record)) {
+      if (!item.recordId) continue;
+      // Every issue on a record must be approved before an approved-only export.
+      const previous = statuses.get(item.recordId);
+      if (!previous || previous === "approved" || item.status === "rejected") statuses.set(item.recordId, item.status);
+    }
+  }
+  function project<T extends { id: string; validationStatus: string; validationWarnings: unknown[] }>(item: T) {
+    const row = normalized.get(item.id);
+    const reviewStatus = statuses.get(item.id) ?? "pending";
+    if (!row) return { ...item, reviewStatus };
+    return {
+      ...item,
+      ...row.fields,
+      reviewStatus,
+      updatedAt: row.updatedAt,
+      validationStatus: row.warnings.length ? "needs_review" : item.validationStatus,
+      validationWarnings: [...(item.validationWarnings || []), ...row.warnings],
+    };
+  }
   return {
-    chemicalEntities: records.flatMap((record) =>
-      record.analysis.reaction_table.map((row, index) => toChemicalEntity(record, row, index)),
-    ),
-    reactions: records.map((record) => toReactionRecord(record)),
-    measurements: records.flatMap((record) => toMeasurementRecords(record)),
+    chemicalEntities: records.flatMap((record) => {
+      const origin = reviewState(record.analysis).extract_origin;
+      return record.analysis.reaction_table.map((row, index) => {
+        const chemical = fromOrigin(toChemicalEntity(record, row, index), origin?.chemicalEntities[index]);
+        if (origin) {
+          chemical.rawAmount = chemical.amount == null ? null : String(chemical.amount);
+          chemical.rawRole = chemical.role;
+          chemical.rawName = chemical.rawName || chemical.name;
+        }
+        return project(chemical);
+      });
+    }),
+    reactions: records.flatMap((record) => {
+      const origin = reviewState(record.analysis).extract_origin;
+      const template = toReactionRecord(record);
+      return origin
+        ? origin.reactions.map((source) => project({ ...fromOrigin(template, source), reactionId: source.id }))
+        : [project(template)];
+    }),
+    measurements: records.flatMap((record) => {
+      const origin = reviewState(record.analysis).extract_origin;
+      return toMeasurementRecords(record).map((row, index) => {
+        const source = origin?.measurements[index];
+        const measurement = fromOrigin(row, source);
+        if (source) {
+          const value = source.raw_value ?? source.value_text ?? source.value_numeric ?? source.normalized_value;
+          const unit = source.raw_unit ?? source.unit ?? source.normalized_unit;
+          measurement.rawValue = value == null ? null : String(value);
+          measurement.rawUnit = unit == null ? null : String(unit);
+        }
+        return project(measurement);
+      });
+    }),
   };
 }
 
-export function toSearchResponse(records: StoredAnalysisRecord[], query: string) {
+export function toSearchResponse(records: StoredAnalysisRecord[], query: string, matchedIds?: Set<string>) {
   const normalized = query.trim().toLowerCase();
-  const filtered = normalized ? records.filter((record) => searchableText(record).includes(normalized)) : records;
+  const filtered = normalized
+    ? records.filter((record) => searchableText(record).includes(normalized) || matchedIds?.has(record.id))
+    : records;
   const database = toScientificDatabase(filtered);
   return {
     documents: filtered.map((record) => ({
       id: record.id,
-      projectId: defaultProjectId(null),
-      filename: record.excelFilename,
+      projectId: record.projectId ?? defaultProjectId(null),
+      filename: record.sources?.[0]?.name || record.excelFilename,
       fileType: "lab-analysis",
       status: "review_ready",
     })),
-    chunks: filtered.slice(0, 50).map((record) => ({
-      id: `${record.id}:summary`,
-      documentId: record.id,
-      section: "Experiment Summary",
-      pageStart: null,
-      pageEnd: null,
-      text: summaryPreview(record.analysis),
-    })),
+    chunks: [],
     records: [
       ...database.chemicalEntities.map((item) => ({
         id: item.id,
         documentId: item.documentId,
         recordType: "chemical_entity",
         label: item.normalizedName || item.rawName || "Chemical",
-        reviewStatus: "pending",
+        reviewStatus: item.reviewStatus,
         validationStatus: item.validationStatus,
         confidence: item.confidence,
         evidence: item.evidence,
@@ -209,7 +256,7 @@ export function toSearchResponse(records: StoredAnalysisRecord[], query: string)
         documentId: item.documentId,
         recordType: "reaction",
         label: item.reactionName || "Reaction",
-        reviewStatus: "pending",
+        reviewStatus: item.reviewStatus,
         validationStatus: item.validationStatus,
         confidence: item.confidence,
         evidence: item.evidence,
@@ -220,61 +267,13 @@ export function toSearchResponse(records: StoredAnalysisRecord[], query: string)
         documentId: item.documentId,
         recordType: "measurement",
         label: item.normalizedMeasurementType || item.measurementType,
-        reviewStatus: "pending",
+        reviewStatus: item.reviewStatus,
         validationStatus: item.validationStatus,
         confidence: item.confidence,
         evidence: item.evidence,
         preview: item.rawText || `${item.subject || ""} ${item.rawValue || ""} ${item.rawUnit || ""}`.trim(),
       })),
-    ].slice(0, 100),
-  };
-}
-
-export function toUsage(records: StoredAnalysisRecord[]) {
-  const filesUsed = records.reduce((total, record) => total + record.fileCount, 0);
-  const estimatedCostUsedUsd = 0;
-  return {
-    plan: "lab",
-    filesUsed,
-    filesLimit: 1000,
-    estimatedCostUsedUsd,
-    costLimitUsd: 0,
-    remainingFiles: Math.max(0, 1000 - filesUsed),
-    remainingCostUsd: 0,
-    platformEstimatedCostUsedUsd: estimatedCostUsedUsd,
-    ownKeyEstimatedCostUsedUsd: 0,
-    projectsUsed: 1,
-    projectsLimit: 1,
-    documentsUsed: records.length,
-    documentsLimit: 1000,
-    storageUsedMb: Math.round((records.reduce((total, record) => total + JSON.stringify(record.analysis).length, 0) / 1024 / 1024) * 100) / 100,
-    storageLimitMb: 1024,
-    remainingStorageMb: 1024,
-    canExport: true,
-    canBatchExtract: true,
-    recentRecords: records.slice(0, 20).map((record) => ({
-      id: `usage-${record.id}`,
-      userId: "chemvault-lab-user",
-      projectId: defaultProjectId(null),
-      workspaceId: null,
-      batchJobId: null,
-      documentId: record.id,
-      extractionJobId: `lab-job-${record.id}`,
-      provider: "chemvault-lab",
-      model: "lab-pipeline",
-      inputTokensEstimated: 0,
-      outputTokensEstimated: 0,
-      actualInputTokens: null,
-      actualOutputTokens: null,
-      estimatedCostUsd: 0,
-      platformEstimatedCostUsd: 0,
-      userPaidEstimatedCostUsd: 0,
-      usedOwnApiKey: false,
-      isUserProvidedApiKey: false,
-      actualCostUsd: null,
-      status: "completed",
-      createdAt: record.date,
-    })),
+    ],
   };
 }
 
@@ -283,8 +282,8 @@ export function toProject(session?: LabSession | null) {
   return {
     id: defaultProjectId(session),
     userId: session?.sub || "chemvault-lab-user",
-    workspaceId: null,
-    name: "ChemVault Lab Workspace",
+    workspaceId: defaultWorkspaceId(session),
+    name: "Personal project",
     createdAt: now,
     updatedAt: now,
   };
@@ -304,14 +303,18 @@ export function toWorkspace(session?: LabSession | null) {
 }
 
 export function jsonUnsupported(message = "This Extract API surface has moved into the ChemVault Lab workspace.") {
-  return Response.json({ error: message, replacement: "Use ChemVault Lab routes under /api on lab.chemvault.science." }, { status: 410 });
+  return Response.json(
+    { error: message, replacement: "Use ChemVault Lab routes under /api on lab.chemvault.science." },
+    { status: 410 },
+  );
 }
 
-function readAnalysisOptions(form: FormData): AnalysisUserOptions | null {
+export function readAnalysisOptions(form: FormData): AnalysisUserOptions | null {
   const metadataRaw = String(form.get("metadata") || "{}");
   const parsed = parseMetadata(metadataRaw);
   if (!validOptions(parsed)) return null;
   return {
+    projectId: String(form.get("projectId") || form.get("project_id") || parsed.projectId || "").trim(),
     uploadIntent: parsed.uploadIntent || "Auto detect",
     experimentName: parsed.experimentName || String(form.get("experimentName") || ""),
     courseName: parsed.courseName || String(form.get("courseName") || ""),
@@ -480,39 +483,36 @@ function searchableText(record: StoredAnalysisRecord) {
   const analysis = record.analysis;
   return [
     record.experimentTitle,
+    ...analysis.experiment_summary.source_files,
     analysis.experiment_summary.experiment_type,
     analysis.experiment_summary.detected_reaction,
     analysis.experiment_summary.aim,
     ...analysis.reaction_table.map((row) => `${row.role} ${row.chemical_name} ${row.formula} ${row.notes}`),
     ...analysis.procedure_timeline.map((step) => `${step.operation} ${step.observation} ${step.materials.join(" ")}`),
-    ...analysis.raw_data.tables.map((table) => `${table.table_name} ${table.columns.join(" ")} ${JSON.stringify(table.rows)}`),
+    ...analysis.raw_data.tables.map(
+      (table) => `${table.table_name} ${table.columns.join(" ")} ${JSON.stringify(table.rows)}`,
+    ),
     ...analysis.warnings.map((warning) => `${warning.type} ${warning.message}`),
+    JSON.stringify(reviewState(analysis).normalized_records || {}),
+    JSON.stringify(reviewState(analysis).review_history || []),
   ]
     .join(" ")
     .toLowerCase();
 }
 
-function summaryPreview(analysis: LabAnalysis) {
-  return [
-    analysis.experiment_summary.experiment_title,
-    analysis.experiment_summary.experiment_type,
-    analysis.experiment_summary.detected_reaction,
-    analysis.experiment_summary.aim,
-  ]
-    .filter(Boolean)
-    .join(" | ");
-}
-
 function authError() {
-  return Response.json({ error: "Authentication required. Sign in with ChemVault User System through ChemVault Lab." }, { status: 401 });
+  return Response.json(
+    { error: "Authentication required. Sign in with ChemVault User System through ChemVault Lab." },
+    { status: 401 },
+  );
 }
 
 function defaultProjectId(session?: LabSession | null) {
-  return `lab-project-${(session?.sub || "default").replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
+  return personalProject(session?.sub || "default");
 }
 
 function defaultWorkspaceId(session?: LabSession | null) {
-  return `lab-workspace-${(session?.sub || "default").replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
+  return personalWorkspace(session?.sub || "default");
 }
 
 function confidenceNumber(confidence: string) {
@@ -520,10 +520,4 @@ function confidenceNumber(confidence: string) {
   if (confidence === "medium") return 0.6;
   if (confidence === "low") return 0.35;
   return null;
-}
-
-function severityConfidence(severity: string) {
-  if (severity === "high") return 0.25;
-  if (severity === "medium") return 0.5;
-  return 0.75;
 }

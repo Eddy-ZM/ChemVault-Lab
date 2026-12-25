@@ -1,3 +1,4 @@
+import { DocumentSources } from "../components/DocumentSources";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -17,7 +18,10 @@ export function ResultPage() {
       setRecord(null);
       return;
     }
-    void findWorkspaceRecord(id).then(setRecord);
+    let active = true;
+    setRecord(getCachedWorkspaceRecords().find(row=>row.id===id));
+    void findWorkspaceRecord(id).then(item=>{ if(active) setRecord(item); });
+    return ()=>{active=false;};
   }, [id]);
 
   useEffect(() => {
@@ -51,6 +55,7 @@ export function ResultPage() {
   return (
     <div className="site-container result-page">
       <ResultSummary record={record} />
+      <DocumentSources key={record.id} record={record}/>
     </div>
   );
 }

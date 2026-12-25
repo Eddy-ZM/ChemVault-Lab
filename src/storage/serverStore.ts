@@ -1,3 +1,12 @@
+import {
+  canUseProject,
+  deleteProjects,
+  personalProject,
+  projectForAnalysis,
+  projectInventory,
+  projectStatement,
+} from "./projects";
+import { deleteBatchData, exportBatchData } from "./batchJobs";
 import type { ChemVaultLabBindings } from "../db/bindings";
 import type { AnalysisPipelineResult, LabFileLike, StoredAnalysisRecord } from "../files/types";
 import { generateLatexSummary } from "../export/latex";
@@ -21,96 +30,135 @@ export async function persistAnalysis(
   result: AnalysisPipelineResult,
   files: LabFileLike[],
   ownerId: string | null,
+  projectId?: string,
 ) {
-  if (ownerId && (!env.LAB_DB || !env.LAB_BUCKET)) {
+  const db = env.LAB_DB;
+  const bucket = env.LAB_BUCKET;
+  if (ownerId && (!db || !bucket)) {
     throw new Error("Authenticated analysis persistence requires both the Lab database and storage bucket.");
   }
-  const owner = ownerId || "anonymous";
-  const artifactKeys: Record<string, string> = {};
-
-  if (env.LAB_BUCKET) {
-    const baseKey = `analyses/${owner}/${result.id}`;
-    artifactKeys.json = `${baseKey}/analysis.json`;
-    artifactKeys.markdown = `${baseKey}/summary.md`;
-    artifactKeys.latex = `${baseKey}/summary.tex`;
-    artifactKeys.source_files = `${baseKey}/source-files/`;
-    await env.LAB_BUCKET.put(artifactKeys.json, JSON.stringify(result.analysis, null, 2), {
-      httpMetadata: { contentType: "application/json" },
-    });
-    await env.LAB_BUCKET.put(artifactKeys.markdown, result.markdown, {
-      httpMetadata: { contentType: "text/markdown;charset=utf-8" },
-    });
-    await env.LAB_BUCKET.put(artifactKeys.latex, result.latex, {
-      httpMetadata: { contentType: "application/x-tex;charset=utf-8" },
-    });
-    if (result.excelBuffer) {
-      artifactKeys.xlsx = `${baseKey}/${result.excelFilename}`;
-      await env.LAB_BUCKET.put(artifactKeys.xlsx, result.excelBuffer, {
-        httpMetadata: {
-          contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        },
-      });
-    }
-
-    if (ownerId) {
-      for (const file of files) {
-        const key = `${baseKey}/source-files/${safeFileName(file.name)}`;
-        await env.LAB_BUCKET.put(key, await file.arrayBuffer(), {
-          httpMetadata: {
-            contentType: file.type || "application/octet-stream",
-          },
-          customMetadata: {
-            originalName: file.name,
-          },
-        });
-      }
-    }
+  if (!ownerId || !db || !bucket) {
+    putServerAnalysis(result);
+    return {};
   }
+  if (projectId && !(await canUseProject(env, ownerId, projectId))) throw new Error("Project not found.");
+  // A unique write prefix prevents a concurrent retry or id collision from replacing stored bytes.
+  const base = `analyses/${ownerId}/${result.id}/${crypto.randomUUID()}`;
+  const artifactKeys: Record<string, string> = {
+    json: base + "/analysis.json",
+    markdown: base + "/summary.md",
+    latex: base + "/summary.tex",
+    parsed_blocks: base + "/parsed-blocks.json",
+    source_files: base + "/source-files/",
+  };
+  const written: string[] = [];
+  async function put(key: string, data: string | ArrayBuffer, contentType: string) {
+    await bucket!.put(key, data, { httpMetadata: { contentType } });
+    written.push(key);
+  }
+  try {
+    await put(artifactKeys.json, JSON.stringify(result.analysis), "application/json");
+    await put(artifactKeys.markdown, result.markdown, "text/markdown;charset=utf-8");
+    await put(artifactKeys.latex, result.latex, "application/x-tex;charset=utf-8");
+    await put(artifactKeys.parsed_blocks, JSON.stringify(result.parsedBlocks || []), "application/json");
+    if (result.excelBuffer) {
+      artifactKeys.xlsx = base + "/summary.xlsx";
+      await put(
+        artifactKeys.xlsx,
+        result.excelBuffer,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+    }
 
-  if (env.LAB_DB && ownerId) {
-    await env.LAB_DB.prepare(
-      `INSERT OR REPLACE INTO lab_analyses
+    const statements = [
+      db
+        .prepare(
+          `INSERT INTO lab_analyses
         (id, owner_id, created_at, experiment_title, experiment_type, file_count, status, excel_filename, analysis_json, markdown, artifact_keys_json)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-      .bind(
-        result.id,
-        owner,
-        result.createdAt,
-        result.analysis.experiment_summary.experiment_title || "Untitled experiment",
-        result.analysis.experiment_summary.experiment_type,
-        result.fileCount,
-        "complete",
-        result.excelFilename,
-        JSON.stringify(result.analysis),
-        result.markdown,
-        JSON.stringify(artifactKeys),
-      )
-      .run();
-
-    for (const file of files) {
-      await env.LAB_DB.prepare(
-        `INSERT OR REPLACE INTO lab_files
-          (id, analysis_id, owner_id, file_name, file_type, file_size, storage_key, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-        .bind(
-          `${result.id}:${file.name}:${file.size}`,
-          result.id,
-          owner,
-          file.name,
-          file.type || "unknown",
-          file.size,
-          "",
-          result.createdAt,
         )
-        .run();
+        .bind(
+          result.id,
+          ownerId,
+          result.createdAt,
+          result.analysis.experiment_summary.experiment_title || "Untitled experiment",
+          result.analysis.experiment_summary.experiment_type,
+          files.length,
+          "complete",
+          result.excelFilename,
+          JSON.stringify(result.analysis),
+          result.markdown,
+          JSON.stringify(artifactKeys),
+        ),
+    ];
+    for (const [index, file] of files.entries()) {
+      const position = String(index).padStart(4, "0");
+      const key = artifactKeys.source_files + position + "-" + safeFileName(file.name);
+      const type = file.type || "application/octet-stream";
+      await put(key, await file.arrayBuffer(), type);
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO lab_files (id, analysis_id, owner_id, file_name, file_type, file_size, storage_key, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(result.id + ":" + position, result.id, ownerId, file.name, type, file.size, key, result.createdAt),
+      );
     }
-  } else {
-    putServerAnalysis(result);
+    if (projectId && projectId !== personalProject(ownerId)) {
+      statements.push(projectStatement(db, ownerId, result.id, projectId));
+    }
+    await db.batch(statements);
+    return artifactKeys;
+  } catch (error) {
+    // Never remove objects if the database may already have committed this attempt.
+    const row = await db
+      .prepare("SELECT artifact_keys_json FROM lab_analyses WHERE id=? AND owner_id=?")
+      .bind(result.id, ownerId)
+      .first<{ artifact_keys_json: string }>();
+    if (written.length && (!row || parseArtifactKeys(row.artifact_keys_json).json !== artifactKeys.json)) {
+      await bucket.delete(written);
+    }
+    throw error;
   }
+}
 
-  return artifactKeys;
+export async function readAnalysisSources(env: ChemVaultLabBindings, ownerId: string, id: string): Promise<File[]> {
+  if (!env.LAB_DB || !env.LAB_BUCKET || !ownerId) return [];
+  const rows = await env.LAB_DB.prepare(
+    `SELECT f.*, a.artifact_keys_json, a.file_count FROM lab_files f JOIN lab_analyses a
+     ON a.id=f.analysis_id AND a.owner_id=f.owner_id WHERE f.owner_id=? AND f.analysis_id=? ORDER BY f.id`,
+  )
+    .bind(ownerId, id)
+    .all<LabFileRow & { artifact_keys_json: string; file_count: number }>();
+  if (!rows.results.length || rows.results.length !== rows.results[0].file_count) return [];
+  const prefix = parseArtifactKeys(rows.results[0].artifact_keys_json).source_files;
+  if (!prefix?.startsWith(`analyses/${ownerId}/${id}/`) || !prefix.endsWith("/source-files/")) return [];
+  const seen = new Set<string>();
+  const files: File[] = [];
+  for (const row of rows.results) {
+    const key = row.storage_key || prefix + safeFileName(row.file_name);
+    if (!key.startsWith(prefix) || seen.has(key)) return [];
+    seen.add(key);
+    const object = await env.LAB_BUCKET.get(key);
+    if (
+      !object ||
+      object.size !== row.file_size ||
+      (object.customMetadata?.originalName && object.customMetadata.originalName !== row.file_name)
+    )
+      return [];
+    files.push(new File([await object.arrayBuffer()], row.file_name, { type: row.file_type }));
+  }
+  return files;
+}
+
+export async function analysisMetadata(env: ChemVaultLabBindings, owner: string, id: string) {
+  const sources = await env.LAB_DB?.prepare(
+    "SELECT file_name AS name, file_size AS size, file_type AS type FROM lab_files WHERE analysis_id=? AND owner_id=? ORDER BY id",
+  )
+    .bind(id, owner)
+    .all<{ name: string; size: number; type: string }>();
+  return { sources: sources?.results ?? [], projectId: await projectForAnalysis(env, owner, id) };
 }
 
 function safeFileName(fileName: string) {
@@ -126,6 +174,7 @@ export async function getPersistedAnalysis(env: ChemVaultLabBindings, id: string
     return rowToStored(row, env);
   }
 
+  if (ownerId) return null;
   const memory = getServerAnalysis(id);
   if (!memory) return null;
   return {
@@ -142,24 +191,29 @@ export async function getPersistedAnalysis(env: ChemVaultLabBindings, id: string
   } satisfies ServerStoredAnalysis;
 }
 
-export async function listPersistedHistory(env: ChemVaultLabBindings, ownerId: string): Promise<StoredAnalysisRecord[]> {
+export async function listPersistedHistory(
+  env: ChemVaultLabBindings,
+  ownerId: string,
+): Promise<StoredAnalysisRecord[]> {
   if (!env.LAB_DB) return [];
 
   const result = await env.LAB_DB.prepare(
-    `SELECT id, created_at, experiment_title, file_count, status, excel_filename, analysis_json, markdown
-     FROM lab_analyses
-     WHERE owner_id = ?
-     ORDER BY created_at DESC
-     LIMIT 100`,
+    `SELECT a.id, a.created_at, a.experiment_title, a.file_count, a.status, a.excel_filename, a.analysis_json, a.markdown,
+            p.project_id, (SELECT json_group_array(json_object('name',file_name,'type',file_type,'size',file_size))
+              FROM (SELECT file_name,file_type,file_size FROM lab_files WHERE analysis_id=a.id AND owner_id=a.owner_id ORDER BY id)) AS sources_json
+     FROM lab_analyses a LEFT JOIN lab_project_analyses p ON p.analysis_id=a.id AND p.owner_id=a.owner_id
+     WHERE a.owner_id=? ORDER BY a.created_at DESC, a.id`,
   )
     .bind(ownerId)
-    .all<LabAnalysisRow>();
+    .all<LabAnalysisRow & { project_id: string | null; sources_json: string }>();
 
   return result.results.map((row) => {
     const analysis = JSON.parse(row.analysis_json);
     return {
       id: row.id,
       date: row.created_at,
+      projectId: row.project_id ?? personalProject(ownerId),
+      sources: JSON.parse(row.sources_json),
       experimentTitle: row.experiment_title,
       fileCount: row.file_count,
       status: row.status,
@@ -223,10 +277,23 @@ export async function exportPersistedUserData(env: ChemVaultLabBindings, ownerId
   ]);
 
   const artifactInventory = analyses.results.flatMap((row) =>
-    Object.entries(parseArtifactKeys(row.artifact_keys_json)).map(([format, key]) => ({ analysisId: row.id, format, key })),
+    Object.entries(parseArtifactKeys(row.artifact_keys_json)).map(([format, key]) => ({
+      analysisId: row.id,
+      format,
+      key,
+    })),
   );
 
   return {
+    memberships: (
+      await env.LAB_DB.prepare(
+        "SELECT workspace_id,role,status,joined_at,updated_at FROM lab_workspace_members WHERE user_id=?",
+      )
+        .bind(ownerId)
+        .all()
+    ).results,
+    ...(await projectInventory(env.LAB_DB, ownerId)),
+    ...(await exportBatchData(env, ownerId)),
     analyses: analyses.results.map((row) => ({
       id: row.id,
       createdAt: row.created_at,
@@ -244,6 +311,7 @@ export async function exportPersistedUserData(env: ChemVaultLabBindings, ownerId
       fileName: row.file_name,
       fileType: row.file_type,
       fileSize: row.file_size,
+      storageKey: row.storage_key || null,
       createdAt: row.created_at,
     })),
     artifactInventory,
@@ -254,9 +322,7 @@ export async function exportPersistedUserData(env: ChemVaultLabBindings, ownerId
 export async function deleteAllPersistedUserData(env: ChemVaultLabBindings, ownerId: string) {
   if (!env.LAB_DB) throw new Error("Lab database is not configured.");
 
-  const analyses = await env.LAB_DB.prepare(
-    "SELECT id, artifact_keys_json FROM lab_analyses WHERE owner_id = ?",
-  )
+  const analyses = await env.LAB_DB.prepare("SELECT id, artifact_keys_json FROM lab_analyses WHERE owner_id = ?")
     .bind(ownerId)
     .all<Pick<LabAnalysisRow, "id" | "artifact_keys_json">>();
   const keys = new Set<string>();
@@ -268,6 +334,8 @@ export async function deleteAllPersistedUserData(env: ChemVaultLabBindings, owne
     }
   }
 
+  await deleteBatchData(env, ownerId);
+  await deleteProjects(env.LAB_DB, ownerId);
   const files = await env.LAB_DB.prepare("DELETE FROM lab_files WHERE owner_id = ?").bind(ownerId).run();
   const records = await env.LAB_DB.prepare("DELETE FROM lab_analyses WHERE owner_id = ?").bind(ownerId).run();
   if (env.LAB_BUCKET && keys.size > 0) {
@@ -298,6 +366,9 @@ async function rowToStored(row: LabAnalysisRow, env: ChemVaultLabBindings): Prom
     fileCount: row.file_count,
     artifactKeys,
   };
+
+  // Reviewed reports are regenerated from D1. R2 retains the original extraction.
+  if (analysis.review_version) return stored;
 
   if (env.LAB_BUCKET && artifactKeys.markdown) {
     const markdownObject = await env.LAB_BUCKET.get(artifactKeys.markdown);

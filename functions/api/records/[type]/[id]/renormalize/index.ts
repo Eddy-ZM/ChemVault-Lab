@@ -1,8 +1,5 @@
-import { jsonUnsupported, requireLabRecords } from "../../../../../../src/api/extractCompat";
+import { normalize } from "../../../../../../src/api/reviewActions";
 import type { ChemVaultLabBindings } from "../../../../../../src/db/bindings";
 
-export const onRequestPost: PagesFunction<ChemVaultLabBindings> = async ({ request, env }) => {
-  const { error } = await requireLabRecords(request, env);
-  if (error) return error;
-  return jsonUnsupported("Record renormalization is not part of the merged Lab MVP. Re-run the Lab analysis to regenerate structured data.");
-};
+export const onRequestPost: PagesFunction<ChemVaultLabBindings> = ({ request, env, params }) =>
+  normalize(request, env, String(params.id || ""), String(params.type || ""));

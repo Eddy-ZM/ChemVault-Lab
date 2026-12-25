@@ -15,10 +15,12 @@ import {
   UploadCloud,
   Users,
 } from "lucide-react";
-import type { FormEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import { labContact } from "../api/labContact";
+import { BatchInfo } from "./BatchInfo";
 
-type InfoPageKind = "features" | "demo" | "use-cases" | "security" | "docs" | "contact" | "pricing" | "account" | "batch" | "workspace" | "developers";
+type InfoPageKind = "features" | "demo" | "use-cases" | "security" | "docs" | "contact" | "pricing" | "account" | "batch" | "developers";
 
 const docs = {
   overview: {
@@ -70,7 +72,7 @@ const docs = {
     title: "Search",
     description: "Find previous lab analyses by experiment, reaction, raw data, or chemical names.",
     sections: [
-      ["Workspace search", "The Documents page searches saved Lab analyses and surfaces matching experiment summaries, chemicals, calculations, warnings, and raw data text."],
+      ["Workspace search", "Search the database for source text, chemicals, reactions and measurements. Filter by project or review status."],
       ["Merged Extract behavior", "Legacy Extract search calls map into Lab records when the user is signed in."],
     ],
   },
@@ -112,7 +114,6 @@ export function InfoPage({ kind }: { kind: InfoPageKind }) {
   if (kind === "pricing") return <PricingInfo />;
   if (kind === "account") return <AccountInfo />;
   if (kind === "batch") return <BatchInfo />;
-  if (kind === "workspace") return <WorkspaceInfo />;
   return <DevelopersInfo />;
 }
 
@@ -252,37 +253,21 @@ function DocsInfo() {
 
 function ContactInfo() {
   return (
-    <InfoShell eyebrow="Contact" title="Contact ChemVault Lab about lab notebook extraction." description="Use this page as the Lab-branded replacement for the old Extract contact surface. The MVP endpoint accepts the request and returns a clear delivery status for integration testing.">
+    <InfoShell eyebrow="Contact" title="Contact ChemVault Lab" description="Get help with your files, analysis results or workspace.">
       <div className="contact-panel">
         <div className="data-section">
           <h2>
             <Mail size={20} />
-            What to include
+            Email support
           </h2>
-          <p>Describe the experiment type, file formats, target output, and whether you need teaching-lab, analytical, or research-team workflows.</p>
-          <div className="settings-list">
-            <span>Domain: lab.chemvault.science</span>
-            <span>API: /api/contact</span>
-            <span>Status: MVP intake endpoint, no public file sharing</span>
-          </div>
+          <p>Write to <a href={labContact.mailto}>{labContact.email}</a>. Review and send the message in your email app.</p>
+          <a className="button primary" href={labContact.mailto}>Open email draft</a>
         </div>
-        <form className="analysis-form" onSubmit={(event) => void submitContact(event)}>
-          <label>
-            Name
-            <input name="name" required placeholder="Lab operator" />
-          </label>
-          <label>
-            Email
-            <input name="email" type="email" required placeholder="name@example.com" />
-          </label>
-          <label>
-            Message
-            <textarea name="message" required rows={6} placeholder="Tell us what Lab should process." />
-          </label>
-          <button className="button primary" type="submit">
-            Send message
-          </button>
-        </form>
+        <div className="data-section">
+          <h2>What to include</h2>
+          <p>Tell us which step you tried, the file format, the result you expected and any error message.</p>
+          <p>Remove personal information, credentials and confidential research details before sending.</p>
+        </div>
       </div>
     </InfoShell>
   );
@@ -335,44 +320,9 @@ function AccountInfo() {
   );
 }
 
-function BatchInfo() {
-  return (
-    <InfoShell eyebrow="Batch" title="Batch upload is folded into the Lab analysis flow." description="For the MVP, multiple-file upload on /analyse replaces the old Extract batch pages. Legacy batch APIs map to Lab records where possible.">
-      <div className="info-grid three">
-        <InfoCard icon={<UploadCloud />} title="Multiple files" body="Drop notebooks, handouts, and raw data files from the same experiment in one analysis." />
-        <InfoCard icon={<Database />} title="Merged result" body="The pipeline combines parsed blocks and raw data into one structured Lab analysis record." />
-        <InfoCard icon={<Download />} title="Single export bundle" body="Download Excel, JSON, Markdown, and LaTeX from the generated result." />
-      </div>
-      <Link className="button primary" to="/analyse">
-        Start batch-style analysis
-      </Link>
-    </InfoShell>
-  );
-}
-
-function WorkspaceInfo() {
-  return (
-    <InfoShell eyebrow="Workspace" title="Workspace management is simplified for the Lab MVP." description="The old Extract project and workspace routes are retained as Lab-branded entry points, while full team administration remains planned.">
-      <div className="info-grid three">
-        <InfoCard icon={<Database />} title="Documents" body="Saved analyses are available through Documents, History, and Dashboard." />
-        <InfoCard icon={<Users />} title="Members" body="Team members and invitations are reserved for the next workspace phase." />
-        <InfoCard icon={<Search />} title="Search" body="Search across local or authenticated Lab records from one workspace UI." />
-      </div>
-      <div className="hero-actions">
-        <Link className="button primary" to="/dashboard">
-          Open dashboard
-        </Link>
-        <Link className="button secondary" to="/documents">
-          View documents
-        </Link>
-      </div>
-    </InfoShell>
-  );
-}
-
 function DevelopersInfo() {
   return (
-    <InfoShell eyebrow="Developers" title="Developer surfaces are paused while Extract moves into Lab." description="Core API routes remain available under /api for upload, analysis, history, download, documents, search, exports, usage, and compatibility responses. API keys and webhooks are disabled in the MVP.">
+    <InfoShell eyebrow="Developers" title="Use the Lab API with your signed-in session." description="Use /api for Lab requests. The former Extract SDK routes are available at /v1 and /api/v1 with a current Lab bearer session. Developer keys and webhooks remain disabled.">
       <div className="info-grid two">
         <InfoCard icon={<Database />} title="Merged API" body="Use https://lab.chemvault.science/api for the Lab API and compatibility endpoints." />
         <InfoCard icon={<AlertTriangle />} title="Disabled surfaces" body="Developer API keys, webhooks, and billing checkout return 410 until those Lab modules are implemented." />
@@ -437,21 +387,4 @@ function normalizeDocsSlug(slug: string) {
   if (slug === "sdks" || slug === "sdks/python" || slug === "sdks/javascript") return "api";
   if (slug === "errors" || slug === "rate-limits" || slug === "self-hosting" || slug === "webhooks") return "api";
   return slug;
-}
-
-async function submitContact(event: FormEvent<HTMLFormElement>) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const data = Object.fromEntries(new FormData(form).entries());
-  const response = await fetch("/api/contact", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  form.reset();
-  window.dispatchEvent(
-    new CustomEvent("chemvault-lab-toast", {
-      detail: response.ok ? "Contact request accepted." : "Contact request could not be submitted.",
-    }),
-  );
 }

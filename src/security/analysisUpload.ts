@@ -14,6 +14,7 @@ export const ANALYSIS_MAX_TOTAL_BYTES = 50 * 1024 * 1024;
 export const ANALYSIS_MAX_REQUEST_BYTES = 55 * 1024 * 1024;
 
 type VerifiedSession = NonNullable<Awaited<ReturnType<typeof requireSession>>>;
+type UploadScope = "analysis" | "batch-upload";
 
 export type AuthorizedAnalysisUpload = {
   error: null;
@@ -45,6 +46,7 @@ export async function requireAnalysisSession(request: Request, env: ChemVaultLab
 export async function authorizeAnalysisUpload(
   request: Request,
   env: ChemVaultLabBindings,
+  scope: UploadScope = "analysis",
 ): Promise<AuthorizedAnalysisUpload | RejectedAnalysisUpload> {
   const auth = await requireAnalysisSession(request, env);
   if (auth.error) return auth;
@@ -67,7 +69,7 @@ export async function authorizeAnalysisUpload(
     return rejected("The upload request exceeds the 55 MB limit.", 413, session);
   }
 
-  const rateLimit = await consumeAnalysisRateLimit(env.LAB_DB, session.sub, limits).catch(() => null);
+  const rateLimit = await consumeAnalysisRateLimit(env.LAB_DB, session.sub, limits, Date.now(), scope).catch(() => null);
   if (!rateLimit) return rejected("Analysis quota is unavailable. Try again later.", 503, session, {}, "QUOTA_UNAVAILABLE");
   if (rateLimit.allowed === false) {
     return rejected(
@@ -119,9 +121,14 @@ export function analysisDayBucket(now = Date.now()) {
   return analysisWindow(now).start;
 }
 
-export async function consumeAnalysisRateLimit(db: D1Database, ownerId: string, limits: AnalysisPlanLimits, now = Date.now()) {
+export async function consumeAnalysisRateLimit(
+  db: D1Database, ownerId: string, limits: AnalysisPlanLimits, now = Date.now(), scope: UploadScope = "analysis",
+) {
   const windowStart = analysisMinuteBucket(now);
-  const minuteCount = await incrementUsageBucket(db, `${ownerId}:minute:${windowStart}`, ownerId, windowStart);
+  // Only the server-side staging endpoint selects this bucket. All actual
+  // analyses, including every batch item and retry, share the original limiter.
+  const bucket = scope === "batch-upload" ? "batch-upload" : "minute";
+  const minuteCount = await incrementUsageBucket(db, `${ownerId}:${bucket}:${windowStart}`, ownerId, windowStart);
   const minuteRetry = Math.max(1, 60 - Math.floor((now % 60_000) / 1000));
   if (minuteCount > limits.perMinute) return { allowed: false as const, scope: "minute" as const, retryAfterSeconds: minuteRetry };
 

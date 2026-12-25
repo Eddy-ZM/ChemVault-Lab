@@ -1,8 +1,5 @@
-import { requireLabRecords, toUsage } from "../../../../src/api/extractCompat";
+import { usageResponse } from "../../../../src/api/labUsage";
 import type { ChemVaultLabBindings } from "../../../../src/db/bindings";
 
-export const onRequestGet: PagesFunction<ChemVaultLabBindings> = async ({ request, env }) => {
-  const { error, records } = await requireLabRecords(request, env);
-  if (error) return error;
-  return Response.json(toUsage(records));
-};
+export const onRequestGet: PagesFunction<ChemVaultLabBindings> = async ({ request, env }) =>
+  usageResponse(request, env, "month");

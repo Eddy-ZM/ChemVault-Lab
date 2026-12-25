@@ -23,6 +23,8 @@ export function saveAnalysisToHistory(result: AnalysisPipelineResult, remote = f
       : undefined,
   };
 
+  // Remote results are refreshed via the signed-in history endpoint.
+  if (remote) return record;
   const records = listAnalysisHistory().filter((item) => item.id !== record.id);
   records.unshift(record);
   localStorage.setItem(historyKey, JSON.stringify(records.slice(0, 50)));
@@ -33,7 +35,7 @@ export function listAnalysisHistory(): StoredAnalysisRecord[] {
   try {
     const raw = localStorage.getItem(historyKey);
     if (!raw) return [];
-    return JSON.parse(raw) as StoredAnalysisRecord[];
+    return (JSON.parse(raw) as StoredAnalysisRecord[]).filter((record) => !record.remoteDownloads);
   } catch {
     return [];
   }

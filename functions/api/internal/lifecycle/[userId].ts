@@ -1,3 +1,4 @@
+import { ensureExtractSchema } from "../../../../src/db/extractSchema";
 import { authorizeLifecycleRequest } from "../../../../src/security/lifecycle";
 import { deleteAllPersistedUserData, exportPersistedUserData } from "../../../../src/storage/serverStore";
 import type { ChemVaultLabBindings } from "../../../../src/db/bindings";
@@ -19,6 +20,7 @@ export const onRequestPost: PagesFunction<ChemVaultLabBindings> = async ({ reque
     return Response.json({ error: "Lifecycle action must be export or delete." }, { status: 400 });
   }
 
+  if (env.LAB_DB) await ensureExtractSchema(env.LAB_DB);
   if (body.action === "export") {
     const data = await exportPersistedUserData(env, userId);
     return Response.json({ ok: true, service: "lab", requestId: body.requestId || null, data });

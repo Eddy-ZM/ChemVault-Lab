@@ -15,36 +15,39 @@ interface TableParseResult {
 export async function parseLabFiles(files: LabFileLike[]): Promise<ParsedDocumentBlock[]> {
   const blocks: ParsedDocumentBlock[] = [];
 
-  for (const file of files) {
+  for (const [sourceIndex,file] of files.entries()) {
     const extension = assertSupportedFile(file.name);
     const buffer = await file.arrayBuffer();
+    const append = (rows: ParsedDocumentBlock[]) => {
+      for (const row of rows) blocks.push({...row, metadata:{...row.metadata,sourceIndex}});
+    };
 
     if (extension === "csv") {
-      blocks.push(...parseCsv(file, buffer));
+      append(parseCsv(file, buffer));
       continue;
     }
 
     if (extension === "xlsx") {
-      blocks.push(...(await parseXlsx(file, buffer)));
+      append((await parseXlsx(file, buffer)));
       continue;
     }
 
     if (extension === "docx") {
-      blocks.push(...(await parseDocx(file, buffer)));
+      append((await parseDocx(file, buffer)));
       continue;
     }
 
     if (extension === "pdf") {
-      blocks.push(...(await parsePdf(file, buffer)));
+      append((await parsePdf(file, buffer)));
       continue;
     }
 
-    if (extension === "txt" || extension === "asc" || extension === "jdx" || extension === "dx") {
-      blocks.push(...parseInstrumentOrText(file, buffer));
+    if (extension === "md" || extension === "txt" || extension === "asc" || extension === "jdx" || extension === "dx") {
+      append(parseInstrumentOrText(file, buffer));
       continue;
     }
 
-    blocks.push(parseImagePlaceholder(file));
+    append([parseImagePlaceholder(file)]);
   }
 
   return blocks;

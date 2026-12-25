@@ -1,11 +1,4 @@
-import { jsonUnsupported, requireLabRecords } from "../../../../../src/api/extractCompat";
-import type { ChemVaultLabBindings } from "../../../../../src/db/bindings";
+import { workspaceMemberRoute } from "../../../../../src/api/workspaceMembers";
 
-export const onRequestGet: PagesFunction<ChemVaultLabBindings> = async ({ request, env }) => {
-  const { error } = await requireLabRecords(request, env);
-  if (error) return error;
-  return Response.json([]);
-};
-
-export const onRequestPost: PagesFunction<ChemVaultLabBindings> = async () =>
-  jsonUnsupported("Workspace invites are reserved for the next ChemVault Lab workspace phase.");
+export const onRequestGet = workspaceMemberRoute("invites");
+export const onRequestPost = workspaceMemberRoute("invites");

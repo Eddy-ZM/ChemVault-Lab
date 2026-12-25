@@ -1,5 +1,6 @@
 import { AlertTriangle, Download, FlaskConical, RefreshCw, Table2 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { describeFields, isOpen, reviewState, toReviewItems } from "../api/reviewItems";
 import { downloadAnalysisArtifact, downloadRemoteArtifact } from "../export/download";
 import type { ArtifactFormat, StoredAnalysisRecord } from "../files/types";
 
@@ -10,6 +11,9 @@ interface ResultSummaryProps {
 export function ResultSummary({ record }: ResultSummaryProps) {
   const analysis = record.analysis;
   const summary = analysis.experiment_summary;
+  const reviews = toReviewItems(record);
+  const reviewed = reviews.filter((issue) => !isOpen(issue.status));
+  const normalized = reviewState(analysis).normalized_records;
   const workflowNote = summary.notes.find((note) => /workflow order/i.test(note));
   const sourceDiagnostics = analysis.warnings.filter((warning) =>
     ["ocr_required", "text_extraction", "schema_validation"].includes(warning.type),
@@ -32,6 +36,34 @@ export function ResultSummary({ record }: ResultSummaryProps) {
           <DownloadButton label="LaTeX" format="latex" record={record} />
         </div>
       </section>
+
+      {(record.remoteDownloads || reviewed.length > 0 || normalized) && (
+        <section className="data-section" aria-label="Review results">
+          <h2>Review results</h2>
+          <p>{reviewed.length} reviewed · {reviews.length - reviewed.length} open. The original extraction is preserved below.</p>
+          {reviews.length > 0 && (
+            <details>
+              <summary>Show decisions and normalized values</summary>
+              <div className="issue-list">
+                {reviews.map((issue) => {
+                  const row = issue.recordId ? normalized?.[issue.recordId] : null;
+                  return (
+                    <article key={issue.id}>
+                      <strong>{issue.issueType.replaceAll("_", " ")} · {issue.status.replaceAll("_", " ")}</strong>
+                      <p>{row ? describeFields(row.fields) : issue.message}</p>
+                      {!row && <span>{describeFields(issue.extractedData)}</span>}
+                      {issue.history.at(-1)?.reason && <span>{issue.history.at(-1)?.reason}</span>}
+                    </article>
+                  );
+                })}
+              </div>
+            </details>
+          )}
+          <div className="form-actions">
+            <Link className="button secondary compact" to={`/documents/${encodeURIComponent(record.id)}/review`}>Review this document</Link>
+          </div>
+        </section>
+      )}
 
       {sourceDiagnostics.length > 0 && (
         <section className="source-diagnostics-panel" aria-label="Source extraction diagnostics">

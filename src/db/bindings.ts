@@ -8,6 +8,7 @@ export interface ChemVaultLabBindings {
   OPENAI_API_KEY?: string;
   LAB_BUCKET?: R2Bucket;
   LAB_DB?: D1Database;
+  LAB_WORKSPACE_SHARING?: string;
   STORAGE_BUCKET?: string;
   DATABASE_URL?: string;
   JWT_SECRET?: string;

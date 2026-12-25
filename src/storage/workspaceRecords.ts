@@ -2,11 +2,18 @@ import { fetchWithAuth, getStoredUser } from "../auth/client";
 import type { StoredAnalysisRecord } from "../files/types";
 import { deleteAnalysisRecord, listAnalysisHistory } from "./history";
 
-const remoteCacheKey = "chemvault_lab_remote_records_v1";
+function remoteCacheKey() {
+  const user = getStoredUser();
+  const subject = user?.id || user?.email || user?.name;
+  return subject ? "chemvault_lab_remote_records_v2:" + subject : null;
+}
 
 export type WorkspaceRecordSource = "local" | "remote";
 
-export async function loadWorkspaceRecords(): Promise<{ records: StoredAnalysisRecord[]; source: WorkspaceRecordSource }> {
+export async function loadWorkspaceRecords(): Promise<{
+  records: StoredAnalysisRecord[];
+  source: WorkspaceRecordSource;
+}> {
   if (!getStoredUser()) {
     return { records: listAnalysisHistory(), source: "local" };
   }
@@ -14,33 +21,25 @@ export async function loadWorkspaceRecords(): Promise<{ records: StoredAnalysisR
   try {
     const response = await fetchWithAuth("/api/history");
     if (!response.ok) {
-      return { records: listAnalysisHistory(), source: "local" };
+      if (response.status === 401 || response.status === 403) clearWorkspaceRecordCache();
+      return { records: [], source: "remote" };
     }
-    const contentType = response.headers.get("content-type") || "";
-    if (!contentType.includes("application/json")) {
-      return { records: listAnalysisHistory(), source: "local" };
-    }
-    const payload = (await response.json()) as { records?: StoredAnalysisRecord[] };
-    const records = payload.records || [];
-    cacheRemoteRecords(records);
-    return { records, source: "remote" };
+    const payload = (await response.json()) as { records: StoredAnalysisRecord[] };
+    if (!Array.isArray(payload.records)) throw new Error("Invalid workspace response");
+    cacheRemoteRecords(payload.records);
+    return { records: payload.records, source: "remote" };
   } catch {
-    return { records: listAnalysisHistory(), source: "local" };
+    return { records: readRemoteRecordCache(), source: "remote" };
   }
 }
 
 export function getCachedWorkspaceRecords() {
-  const remoteRecords = readRemoteRecordCache();
-  return remoteRecords.length > 0 ? remoteRecords : listAnalysisHistory();
+  return getStoredUser() ? readRemoteRecordCache() : listAnalysisHistory();
 }
 
 export async function findWorkspaceRecord(id: string) {
-  const cached = getCachedWorkspaceRecords().find((record) => record.id === id);
-  if (cached) return cached;
-
-  if (!getStoredUser()) return null;
   const { records } = await loadWorkspaceRecords();
-  return records.find((record) => record.id === id) || null;
+  return records.find((record) => record.id === id) || records.find((record) => record.id === "extract-" + id) || null;
 }
 
 export async function deleteWorkspaceRecord(id: string, source: WorkspaceRecordSource) {
@@ -71,21 +70,30 @@ async function readJson(response: Response) {
 }
 
 export function clearWorkspaceRecordCache() {
-  sessionStorage.removeItem(remoteCacheKey);
+  const key = remoteCacheKey();
+  if (key) sessionStorage.removeItem(key);
+  sessionStorage.removeItem("chemvault_lab_remote_records_v1");
 }
 
 function cacheRemoteRecords(records: StoredAnalysisRecord[]) {
-  sessionStorage.setItem(remoteCacheKey, JSON.stringify(records));
+  const key = remoteCacheKey();
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(records));
+  } catch {
+    sessionStorage.removeItem(key);
+  }
 }
 
 function removeCachedRecord(id: string) {
   const records = readRemoteRecordCache().filter((record) => record.id !== id);
-  sessionStorage.setItem(remoteCacheKey, JSON.stringify(records));
+  cacheRemoteRecords(records);
 }
 
 function readRemoteRecordCache(): StoredAnalysisRecord[] {
   try {
-    const raw = sessionStorage.getItem(remoteCacheKey);
+    const key = remoteCacheKey();
+    const raw = key && sessionStorage.getItem(key);
     return raw ? (JSON.parse(raw) as StoredAnalysisRecord[]) : [];
   } catch {
     return [];

@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { reviewReportRows } from "../api/reviewItems";
 import type { LabAnalysis, RawDataTable } from "../schemas/labSchema";
 
 const headerFill = {
@@ -20,6 +21,13 @@ export async function generateExcelWorkbook(analysis: LabAnalysis): Promise<Arra
   addCalculations(workbook, analysis);
   addObservations(workbook, analysis);
   addIssues(workbook, analysis);
+  const review = reviewReportRows(analysis);
+  if (review.length) {
+    const sheet = workbook.addWorksheet("Normalization and Review");
+    sheet.addRow(["Record", "Action", "Time (UTC)", "Details"]);
+    for (const row of review) sheet.addRow(row);
+    finishSheet(sheet);
+  }
 
   const buffer = await workbook.xlsx.writeBuffer();
   const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array(buffer);

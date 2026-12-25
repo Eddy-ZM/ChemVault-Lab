@@ -75,16 +75,18 @@ ChemVault Lab includes selected app-workspace functions merged from the older Ch
 
 - `/dashboard` gives a Lab workspace overview, recent analyses, review counts, and quick actions.
 - `/documents` lists completed Lab analysis document sets.
-- `/review` collects missing data and warnings that need human checking.
+- `/review` and `/documents/:id/review` record approvals, corrections, rejections and normalized values with a revision history.
 - `/documents` lists saved analyses and includes search across extracted experiment titles, reactions, chemicals, procedures, observations, raw data, and warnings.
-- `/search` redirects to `/documents` for older links.
-- `/exports` centralizes Excel, JSON, Markdown, and LaTeX downloads.
+- `/projects` and `/workspaces` organize uploads and existing records. Personal projects are private.
+- `/search` and `/database` search scientific records and original text, with project, review and type filters.
+- `/batch` creates one result per selected document. Open the batch to resume processing, retry failures or cancel pending work.
+- `/exports` provides per-analysis reports (Excel, JSON, Markdown, LaTeX) and approved project data (JSON, CSV, Excel).
 - `/usage` summarizes Lab analysis activity.
 - `/settings` manages User System sign-in state and local Lab cache controls.
 
 Public product pages from the older Extract surface now exist under the Lab brand: `/features`, `/demo`, `/use-cases`, `/security`, `/docs`, `/contact`, `/pricing`, `/account`, `/batch`, `/workspaces`, and `/developers`.
 
-Billing checkout, developer API key management, workspace invites, member administration, and webhooks are intentionally disabled placeholders in the Lab MVP. Their API routes return clear `410` migration responses instead of silently failing.
+Member invitations require the User System and an explicit `LAB_WORKSPACE_SHARING=enabled` setting. Shared previews exclude originals and private projects. Billing checkout, personal API keys, developer keys and external webhook delivery remain disabled. See [migration scope and checks](documentation/extract-migration.md).
 
 ## Extract Consolidation
 
@@ -114,14 +116,15 @@ Current Cloudflare deployment:
 Compatibility endpoints are implemented in Lab for the old Extract-style core API surface:
 
 - `GET /health`
-- `POST /api/contact`
+- `GET /api/contact` returns the public support address. The contact page opens a draft in the user’s email client.
 - `GET|POST /api/auth/logout`
 - `GET|POST /api/auth/register`
 - `GET /api/documents`
 - `POST /api/documents/upload`
 - `POST /api/documents/batch-upload`
 - `POST /api/documents/batch-extract-ai`
-- `GET /api/documents/:id`
+- `GET|PATCH /api/documents/:id`
+- `GET /api/documents/:id/sources/:index`
 - `GET /api/documents/:id/pages`
 - `GET /api/documents/:id/blocks`
 - `GET /api/documents/:id/tables`
@@ -135,6 +138,7 @@ Compatibility endpoints are implemented in Lab for the old Extract-style core AP
 - `POST /api/batch/extract-ai`
 - `GET /api/batch/jobs`
 - `GET /api/batch/jobs/:id`
+- `POST /api/batch/jobs/:id/process`
 - `POST /api/batch/jobs/:id/cancel`
 - `POST /api/batch/jobs/:id/retry-failed`
 - `GET /api/jobs/:id`
@@ -142,12 +146,15 @@ Compatibility endpoints are implemented in Lab for the old Extract-style core AP
 - `GET /api/database`
 - `GET /api/exports`
 - `POST /api/exports`
+- `GET /api/exports/download`
 - `GET /api/review-items`
-- `GET /api/review-items/:id`
+- `GET|PATCH /api/review-items/:id`
 - `GET /api/usage/current-month`
-- `GET /api/projects`
-- `GET /api/workspaces`
-- `GET /api/workspaces/:id`
+- `GET|POST /api/projects`
+- `GET /api/projects/:id`
+- `GET|POST /api/workspaces`
+- `GET|PATCH|DELETE /api/workspaces/:id`
+- `PATCH|DELETE /api/workspaces/:id/members/:memberId`
 - `GET /api/workspaces/:id/members`
 - `GET /api/workspaces/:id/invites`
 - `POST /api/workspaces/:id/invites`

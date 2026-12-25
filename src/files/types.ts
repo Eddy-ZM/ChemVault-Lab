@@ -9,6 +9,7 @@ export type SupportedFileExtension =
   | "jpg"
   | "jpeg"
   | "webp"
+  | "md"
   | "txt"
   | "asc"
   | "jdx"
@@ -35,6 +36,7 @@ export interface AnalysisUserOptions {
   generateMarkdown: boolean;
   generateLatex: boolean;
   sourceFileId?: string;
+  projectId?: string;
 }
 
 export interface LabFileLike {
@@ -74,6 +76,8 @@ export interface AnalysisPipelineResult {
 }
 
 export interface StoredAnalysisRecord {
+  projectId?: string;
+  sources?: { name: string; type: string; size: number }[];
   id: string;
   date: string;
   experimentTitle: string;

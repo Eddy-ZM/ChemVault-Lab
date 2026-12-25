@@ -21,6 +21,8 @@ export const onRequestPost: PagesFunction<ChemVaultLabBindings> = async ({ reque
       await upload.releaseQuota();
       return Response.json({ error: "metadata must be valid JSON." }, { status: 400 });
     }
+    const projectId = String(form.get("projectId") || form.get("project_id") || metadata.projectId || "").trim();
+    metadata.projectId = projectId;
     analyticsSubjectId = session.sub;
 
     const result = await analyseAndPersist(env, upload, metadata);

@@ -1,3 +1,5 @@
+import { ScientificRecordsPage } from "./pages/ScientificRecordsPage";
+import { ProjectsPage } from "./pages/ProjectsPage";
 import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { AnalysePage } from "./pages/AnalysePage";
@@ -24,21 +26,22 @@ export default function App() {
           <Route path="/auth/callback" element={<AuthCallbackPage />} />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/documents/upload" element={<Navigate to="/analyse" replace />} />
-          <Route path="/documents/batch-upload" element={<Navigate to="/analyse" replace />} />
+          <Route path="/documents/batch-upload" element={<InfoPage kind="batch" />} />
           <Route path="/documents/:id" element={<LegacyDocumentRedirect />} />
-          <Route path="/documents/:id/review" element={<LegacyDocumentRedirect />} />
+          <Route path="/documents/:id/review" element={<ReviewPage />} />
           <Route path="/review" element={<ReviewPage />} />
-          <Route path="/database" element={<Navigate to="/documents" replace />} />
-          <Route path="/search" element={<Navigate to="/documents" replace />} />
+          <Route path="/database" element={<ScientificRecordsPage />} />
+          <Route path="/search" element={<ScientificRecordsPage />} />
           <Route path="/exports" element={<ExportsPage />} />
           <Route path="/batch" element={<InfoPage kind="batch" />} />
           <Route path="/batch/:id" element={<InfoPage kind="batch" />} />
-          <Route path="/projects/new" element={<InfoPage kind="workspace" />} />
-          <Route path="/workspaces" element={<InfoPage kind="workspace" />} />
-          <Route path="/workspaces/new" element={<InfoPage kind="workspace" />} />
-          <Route path="/workspaces/:id" element={<InfoPage kind="workspace" />} />
-          <Route path="/workspaces/:id/members" element={<InfoPage kind="workspace" />} />
-          <Route path="/workspaces/invites/:inviteId/accept" element={<InfoPage kind="workspace" />} />
+          <Route path="/projects" element={<ProjectsPage />} />
+          <Route path="/projects/new" element={<ProjectsPage />} />
+          <Route path="/workspaces" element={<ProjectsPage />} />
+          <Route path="/workspaces/new" element={<ProjectsPage />} />
+          <Route path="/workspaces/:id" element={<ProjectsPage />} />
+          <Route path="/workspaces/:id/members" element={<ProjectsPage />} />
+          <Route path="/workspaces/invites/:inviteId/accept" element={<ProjectsPage />} />
           <Route path="/usage" element={<UsagePage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/ai" element={<Navigate to="/settings" replace />} />

@@ -1,12 +1,5 @@
-import { requireLabRecords, toProject, toWorkspace } from "../../../../src/api/extractCompat";
-import type { ChemVaultLabBindings } from "../../../../src/db/bindings";
+import { collectionRoute } from "../../../../src/api/projects";
 
-export const onRequestGet: PagesFunction<ChemVaultLabBindings> = async ({ request, env }) => {
-  const { error, session } = await requireLabRecords(request, env);
-  if (error) return error;
-  return Response.json({
-    ...toWorkspace(session),
-    members: [],
-    projects: [toProject(session)],
-  });
-};
+export const onRequestGet = collectionRoute("workspaces");
+export const onRequestPatch = collectionRoute("workspaces");
+export const onRequestDelete = collectionRoute("workspaces");
