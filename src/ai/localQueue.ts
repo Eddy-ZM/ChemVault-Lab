@@ -1,7 +1,11 @@
 import type { ChemVaultLabBindings } from "../db/bindings";
 
 // Only the UK service has the corresponding private key. Never sign in a browser.
-const WORKER_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAEGpWO2Na9moLe5Q6sWqJ/svAVwJ+HBMVKQnz+wIpFL6zP09t+zdXLMy4crO9jkV6E9WsZ+ViCHi7febuvOsCA==";
+const WORKER_PUBLIC_PEM = `-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAEGpWO2Na9moLe5Q6sWqJ/svAVwJ
++HBMVKQnz+wIpFL6zP09t+zdXLMy4crO9jkV6E9WsZ+ViCHi7febuvOsCA==
+-----END PUBLIC KEY-----`;
+const workerSpki = WORKER_PUBLIC_PEM.split("\n").slice(1, -1).join("");
 export const MODEL_NAME = "qwen3.5:35b";
 const DDL = `CREATE TABLE IF NOT EXISTS lab_local_extraction (
   id TEXT PRIMARY KEY,
@@ -102,7 +106,7 @@ export async function workerRequest(request: Request, env: ChemVaultLabBindings)
   if (!Number.isSafeInteger(length) || length < 1 || length > 65536) return denied();
   const raw = await request.arrayBuffer();
   if (raw.byteLength !== length) return denied();
-  const key = await crypto.subtle.importKey("spki", decode64(WORKER_KEY), {name:"ECDSA", namedCurve:"P-256"}, false, ["verify"]);
+  const key = await crypto.subtle.importKey("spki", decode64(workerSpki), {name:"ECDSA", namedCurve:"P-256"}, false, ["verify"]);
   if (!await crypto.subtle.verify({name:"ECDSA", hash:"SHA-256"},key,decode64(sig),raw)) return denied();
   const msg = JSON.parse(new TextDecoder().decode(raw));
   if (msg.scope !== "lab.chemvault.science/extract/v1" || !Number.isSafeInteger(msg.at)
